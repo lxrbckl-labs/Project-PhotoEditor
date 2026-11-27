@@ -50,8 +50,8 @@ export const RANGES = {
   grainSize: [1.0, 2.0],
   grainColor: [0.05, 0.3],
   speckDensity: [0.00066, 0.00174],
-  speckStrength: [0.04, 0.08],
-  speckPeak: [0.24, 0.4],
+  speckStrength: [0.024, 0.048],
+  speckPeak: [0.144, 0.24],
 } as const satisfies Record<string, Range>
 
 /** Halo hue in degrees. Runs from pink through red to orange, across 0. */
