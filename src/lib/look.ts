@@ -49,7 +49,7 @@ export const RANGES = {
   grainAmount: [0.15, 0.35],
   grainSize: [1.0, 2.0],
   grainColor: [0.05, 0.3],
-  speckDensity: [0.0011, 0.0029],
+  speckDensity: [0.00066, 0.00174],
   speckStrength: [0.04, 0.08],
   speckPeak: [0.24, 0.4],
 } as const satisfies Record<string, Range>
