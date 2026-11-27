@@ -152,7 +152,7 @@ void main() {
     vec3 rainbow = clamp(
       abs(mod(hue + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
     float power = uSpeckStrength * (0.5 + 0.5 * rnd(cell, 7u));
-    c = mix(c, screen(c, rainbow), power);
+    c += rainbow * power * protect;
   }
 
   o = vec4(clamp(c, 0.0, 1.0), 1.0);

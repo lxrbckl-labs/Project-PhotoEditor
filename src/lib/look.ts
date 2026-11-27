@@ -27,7 +27,7 @@ export type Look = {
   grainSeed: number
   /** Share of grain cells that turn into a rainbow speck (0 to 1). */
   speckDensity: number
-  /** How strongly a speck shows over the photo (0 to 1). */
+  /** Brightness a speck adds, on the same scale as the grain (0 to 1). */
   speckStrength: number
 }
 
@@ -47,8 +47,8 @@ export const RANGES = {
   grainAmount: [0.15, 0.35],
   grainSize: [1.0, 2.0],
   grainColor: [0.05, 0.3],
-  speckDensity: [0.001, 0.003],
-  speckStrength: [0.5, 0.9],
+  speckDensity: [0.0005, 0.0015],
+  speckStrength: [0.08, 0.16],
 } as const satisfies Record<string, Range>
 
 /** Halo hue in degrees. Runs from pink through red to orange, across 0. */
