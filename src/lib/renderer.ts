@@ -148,9 +148,14 @@ void main() {
   // Specks: a few scattered cells light up in a pure rainbow colour, like
   // charged particles striking a sensor.
   if (rnd(cell, 5u) < uSpeckDensity) {
-    float hue = rnd(cell, 6u) * 6.0;
+    // Hues land between the six plain colours (red, yellow, green, cyan,
+    // blue, magenta), so specks come out amber, lime, mint, azure, violet,
+    // rose and the shades around them. Each is then tinted toward white by
+    // a random amount, so no two share a colour.
+    float hue = floor(rnd(cell, 6u) * 6.0) + 0.5 + (rnd(cell, 8u) - 0.5) * 0.7;
     vec3 rainbow = clamp(
       abs(mod(hue + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+    rainbow = mix(rainbow, vec3(1.0), rnd(cell, 9u) * 0.4);
     float power = uSpeckStrength * (0.5 + 0.5 * rnd(cell, 7u));
     c += rainbow * power * protect;
   }
