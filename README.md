@@ -1,16 +1,20 @@
 # Nightglow
 
-A very small photo editor that runs in the browser. Drop a photo, crop it,
-give it a night glow, download a PNG. Photos never leave the device: there is
+A very small photo editor that runs in the browser. Drop one photo or many,
+crop, give them a night glow, download PNGs. Photos never leave the device: there is
 no server side, only static files.
 
 ## What it does
 
-- **Open** a photo by dropping it on the window, pasting it, or choosing a file.
+- **Open** one photo or a whole batch by dropping them on the window, pasting,
+  or choosing files. A strip of thumbnails picks which one you are editing.
 - **Crop** freely, or lock the shape to 1:1, 4:5 or 16:9.
 - **Night glow** is on by default. Every photo gets its own random variation,
   and **Shuffle** rolls another one.
-- **Download PNG** saves the crop at full resolution.
+- **Download PNG** saves the current crop at full resolution.
+- **Apply to all** makes the crop shape, the Night glow switch and Shuffle act
+  on every photo at once. Each photo still gets its own random roll.
+- **Download all** saves every photo as a PNG inside one zip file.
 
 ## The night glow look
 
@@ -35,8 +39,11 @@ ranges there to change how far a shuffle can stray.
 | `src/lib/renderer.ts` | WebGL 2 renderer: shaders, preview and PNG export |
 | `src/lib/crop.ts` | Crop maths in image pixels (no DOM) |
 | `src/lib/image.ts` | Decoding a photo and downloading the result |
+| `src/lib/items.ts` | The batch: one entry per photo, and export of all of them |
+| `src/lib/zip.ts` | A small zip writer (stored, no compression) |
 | `src/components/editor.tsx` | The editor screen and its toolbar |
 | `src/components/crop-overlay.tsx` | The draggable crop box |
+| `src/components/filmstrip.tsx` | The thumbnail strip |
 | `src/components/dropzone.tsx` | The empty state |
 | `src/components/ui/` | shadcn/ui components |
 
@@ -63,4 +70,7 @@ user. Put a reverse proxy in front of it for HTTPS.
 - Needs WebGL 2 (every current browser).
 - Photos above 16 megapixels, or wider than the graphics card allows, are
   scaled down on open.
+- Only the photo being edited is held at full size; the rest are decoded again
+  when selected or exported. A zip of many large photos is still built in
+  memory, so very large batches can fail on a phone.
 - Which file types open depends on the browser (HEIC opens in Safari only).

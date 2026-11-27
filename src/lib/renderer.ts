@@ -342,6 +342,12 @@ export class Renderer {
     gl.deleteVertexArray(this.quad)
   }
 
+  /** Dispose and also give the graphics context back. For throwaway canvases. */
+  destroy() {
+    this.dispose()
+    this.gl.getExtension("WEBGL_lose_context")?.loseContext()
+  }
+
   /** Fill the tight (targets[0]) and wide (targets[3]) glow buffers. */
   private glow(look: Look) {
     const gl = this.gl

@@ -1,5 +1,5 @@
 import * as React from "react"
-import { DownloadIcon, ImagePlusIcon, ShuffleIcon } from "lucide-react"
+import { DownloadIcon, FolderDownIcon, ShuffleIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { CropOverlay } from "@/components/crop-overlay"
@@ -7,24 +7,29 @@ import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { fitRatio, toPixels, type Rect, type Size } from "@/lib/crop"
+import { fitRatio, toPixels, type Size } from "@/lib/crop"
 import { download } from "@/lib/image"
-import { randomLook, type Look } from "@/lib/look"
+import { exportName, RATIOS, type Item } from "@/lib/items"
+import { randomLook } from "@/lib/look"
 import { Renderer } from "@/lib/renderer"
 
-export type Photo = { id: number; name: string; bitmap: ImageBitmap }
-
-const RATIOS: { key: string; label: string; ratio: number | null }[] = [
-  { key: "free", label: "Free", ratio: null },
-  { key: "1:1", label: "1:1", ratio: 1 },
-  { key: "4:5", label: "4:5", ratio: 4 / 5 },
-  { key: "16:9", label: "16:9", ratio: 16 / 9 },
-]
+/** A change to one photo, either fixed or worked out from that photo. */
+export type Patch = Partial<Item> | ((item: Item) => Partial<Item>)
 
 type EditorProps = {
-  photo: Photo
-  /** Open the file chooser to start over with another photo. */
-  onPick: () => void
+  item: Item
+  /** The photo's pixels, or null while they are still being decoded. */
+  bitmap: ImageBitmap | null
+  /** How many photos are in the batch. */
+  count: number
+  /** When true, shape, glow and shuffle act on every photo. */
+  applyAll: boolean
+  onApplyAll: (value: boolean) => void
+  /** Change this photo, or every photo when `all` is true. */
+  onPatch: (patch: Patch, all: boolean) => void
+  /** Progress of a running "download all", or null when idle. */
+  savingAll: number | null
+  onSaveAll: () => void
 }
 
 /** Largest size at which the photo fits the space, keeping its shape. */
@@ -36,24 +41,27 @@ function contain(image: Size, space: Size): Size {
   }
 }
 
-export function Editor({ photo, onPick }: EditorProps) {
-  const image = React.useMemo<Size>(
-    () => ({ w: photo.bitmap.width, h: photo.bitmap.height }),
-    [photo]
-  )
+export function Editor({
+  item,
+  bitmap,
+  count,
+  applyAll,
+  onApplyAll,
+  onPatch,
+  savingAll,
+  onSaveAll,
+}: EditorProps) {
+  const image = item.size
   const stageRef = React.useRef<HTMLDivElement>(null)
   const canvasRef = React.useRef<HTMLCanvasElement>(null)
   const rendererRef = React.useRef<Renderer | null>(null)
-
-  const [look, setLook] = React.useState<Look>(() => randomLook())
-  const [enabled, setEnabled] = React.useState(true)
-  const [ratioKey, setRatioKey] = React.useState("free")
-  const [crop, setCrop] = React.useState<Rect>(() => fitRatio(image, null))
   const [box, setBox] = React.useState<Size | null>(null)
   const [exporting, setExporting] = React.useState(false)
 
-  const ratio = RATIOS.find((item) => item.key === ratioKey)?.ratio ?? null
+  const { look, enabled, crop } = item
+  const ratio = RATIOS.find((entry) => entry.key === item.ratioKey)?.ratio ?? null
   const pixels = toPixels(crop, image)
+  const many = count > 1
 
   // Keep the displayed photo as large as the stage allows.
   React.useLayoutEffect(() => {
@@ -83,10 +91,10 @@ export function Editor({ photo, onPick }: EditorProps) {
   // One renderer per photo.
   React.useEffect(() => {
     const canvas = canvasRef.current
-    if (!canvas) return
+    if (!canvas || !bitmap) return
     try {
       const renderer = new Renderer(canvas)
-      renderer.setImage(photo.bitmap)
+      renderer.setImage(bitmap)
       rendererRef.current = renderer
       return () => {
         rendererRef.current = null
@@ -95,7 +103,7 @@ export function Editor({ photo, onPick }: EditorProps) {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))
     }
-  }, [photo])
+  }, [bitmap])
 
   // Redraw whenever the look, the switch or the display size changes.
   React.useEffect(() => {
@@ -108,13 +116,18 @@ export function Editor({ photo, onPick }: EditorProps) {
     if (canvas.width !== w) canvas.width = w
     if (canvas.height !== h) canvas.height = h
     renderer.render(look, enabled)
-  }, [photo, image, box, look, enabled])
+  }, [bitmap, image, box, look, enabled])
 
   const chooseRatio = (key: string) => {
     if (!key) return
-    setRatioKey(key)
-    const next = RATIOS.find((item) => item.key === key)?.ratio ?? null
-    if (next !== null) setCrop(fitRatio(image, next))
+    const next = RATIOS.find((entry) => entry.key === key)?.ratio ?? null
+    onPatch(
+      (target) => ({
+        ratioKey: key,
+        crop: next === null ? target.crop : fitRatio(target.size, next),
+      }),
+      applyAll
+    )
   }
 
   const save = async () => {
@@ -123,8 +136,7 @@ export function Editor({ photo, onPick }: EditorProps) {
     setExporting(true)
     try {
       const blob = await renderer.exportPng(look, enabled, pixels)
-      const stem = photo.name.replace(/\.[^.]+$/, "") || "photo"
-      download(blob, `${stem}-nightglow.png`)
+      download(blob, exportName(item))
       renderer.render(look, enabled)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))
@@ -148,12 +160,20 @@ export function Editor({ photo, onPick }: EditorProps) {
             data-testid="preview"
             className="block size-full"
           />
-          <CropOverlay
-            image={image}
-            crop={crop}
-            ratio={ratio}
-            onChange={setCrop}
-          />
+          {bitmap ? (
+            <CropOverlay
+              image={image}
+              crop={crop}
+              ratio={ratio}
+              onChange={(next) => onPatch({ crop: next }, false)}
+            />
+          ) : (
+            <img
+              src={item.thumb}
+              alt=""
+              className="absolute inset-0 size-full opacity-60 blur-sm"
+            />
+          )}
         </div>
       </div>
 
@@ -162,13 +182,13 @@ export function Editor({ photo, onPick }: EditorProps) {
           type="single"
           variant="outline"
           size="sm"
-          value={ratioKey}
+          value={item.ratioKey}
           onValueChange={chooseRatio}
           aria-label="Crop shape"
         >
-          {RATIOS.map((item) => (
-            <ToggleGroupItem key={item.key} value={item.key} className="px-3">
-              {item.label}
+          {RATIOS.map((entry) => (
+            <ToggleGroupItem key={entry.key} value={entry.key} className="px-3">
+              {entry.label}
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
@@ -177,7 +197,7 @@ export function Editor({ photo, onPick }: EditorProps) {
           <Switch
             id="night-glow"
             checked={enabled}
-            onCheckedChange={setEnabled}
+            onCheckedChange={(value) => onPatch({ enabled: value }, applyAll)}
           />
           <Label htmlFor="night-glow">Night glow</Label>
         </div>
@@ -186,11 +206,22 @@ export function Editor({ photo, onPick }: EditorProps) {
           variant="outline"
           size="sm"
           disabled={!enabled}
-          onClick={() => setLook(randomLook())}
+          onClick={() => onPatch(() => ({ look: randomLook() }), applyAll)}
         >
           <ShuffleIcon />
-          Shuffle
+          {many && applyAll ? "Shuffle all" : "Shuffle"}
         </Button>
+
+        {many && (
+          <div className="flex items-center gap-2">
+            <Switch
+              id="apply-all"
+              checked={applyAll}
+              onCheckedChange={onApplyAll}
+            />
+            <Label htmlFor="apply-all">Apply to all</Label>
+          </div>
+        )}
 
         <div className="ml-auto flex items-center gap-3">
           <span
@@ -199,14 +230,23 @@ export function Editor({ photo, onPick }: EditorProps) {
           >
             {pixels.w} × {pixels.h}
           </span>
-          <Button variant="ghost" size="sm" onClick={onPick}>
-            <ImagePlusIcon />
-            New photo
-          </Button>
-          <Button size="sm" disabled={exporting} onClick={save}>
+          <Button
+            variant={many ? "outline" : "default"}
+            size="sm"
+            disabled={exporting || !bitmap}
+            onClick={save}
+          >
             <DownloadIcon />
             {exporting ? "Saving…" : "Download PNG"}
           </Button>
+          {many && (
+            <Button size="sm" disabled={savingAll !== null} onClick={onSaveAll}>
+              <FolderDownIcon />
+              {savingAll === null
+                ? `Download all (${count})`
+                : `Saving ${savingAll} of ${count}…`}
+            </Button>
+          )}
         </div>
       </div>
     </div>

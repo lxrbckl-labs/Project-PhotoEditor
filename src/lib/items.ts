@@ -1,0 +1,110 @@
+import { fitRatio, toPixels, type Rect, type Size } from "./crop"
+import { loadImage } from "./image"
+import { randomLook, type Look } from "./look"
+import { Renderer } from "./renderer"
+import { uniqueNames, zip } from "./zip"
+
+/** The crop shapes on offer. A null ratio is a free crop. */
+export const RATIOS: { key: string; label: string; ratio: number | null }[] = [
+  { key: "free", label: "Free", ratio: null },
+  { key: "1:1", label: "1:1", ratio: 1 },
+  { key: "4:5", label: "4:5", ratio: 4 / 5 },
+  { key: "16:9", label: "16:9", ratio: 16 / 9 },
+]
+
+/**
+ * One photo in the batch with everything chosen for it. The full size pixels
+ * are not kept here: they are decoded from `file` when the photo is shown or
+ * exported, so a large batch does not fill the device's memory.
+ */
+export type Item = {
+  id: number
+  name: string
+  file: Blob
+  /** Object URL of a small preview for the thumbnail strip. */
+  thumb: string
+  /** Size of the photo in image pixels, after any scaling on open. */
+  size: Size
+  look: Look
+  enabled: boolean
+  ratioKey: string
+  crop: Rect
+}
+
+const THUMB_SIDE = 160
+let nextId = 1
+
+async function thumbnail(bitmap: ImageBitmap): Promise<string> {
+  const scale = THUMB_SIDE / Math.max(bitmap.width, bitmap.height)
+  const canvas = document.createElement("canvas")
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+  const context = canvas.getContext("2d")
+  if (!context) throw new Error("Could not create a thumbnail.")
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, "image/jpeg", 0.8)
+  )
+  if (!blob) throw new Error("Could not create a thumbnail.")
+  return URL.createObjectURL(blob)
+}
+
+/** Read a file into a batch item with a fresh random look. */
+export async function createItem(file: File): Promise<Item> {
+  const bitmap = await loadImage(file)
+  try {
+    const size = { w: bitmap.width, h: bitmap.height }
+    return {
+      id: nextId++,
+      name: file.name,
+      file,
+      thumb: await thumbnail(bitmap),
+      size,
+      look: randomLook(),
+      enabled: true,
+      ratioKey: "free",
+      crop: fitRatio(size, null),
+    }
+  } finally {
+    bitmap.close()
+  }
+}
+
+/** The file name a photo is saved under. */
+export function exportName(item: Item): string {
+  const stem = item.name.replace(/\.[^.]+$/, "") || "photo"
+  return `${stem}-nightglow.png`
+}
+
+/**
+ * Render every item at full resolution and pack the PNGs into one zip.
+ * Photos are decoded one at a time. `onProgress` gets the number finished.
+ */
+export async function exportAll(
+  items: Item[],
+  onProgress: (done: number) => void
+): Promise<Blob> {
+  const renderer = new Renderer(document.createElement("canvas"))
+  try {
+    const names = uniqueNames(items.map(exportName))
+    const entries = []
+    for (const [index, item] of items.entries()) {
+      const bitmap = await loadImage(item.file)
+      try {
+        renderer.setImage(bitmap)
+      } finally {
+        bitmap.close()
+      }
+      const data = await renderer.exportPng(
+        item.look,
+        item.enabled,
+        toPixels(item.crop, item.size)
+      )
+      entries.push({ name: names[index], data })
+      onProgress(index + 1)
+    }
+    return await zip(entries)
+  } finally {
+    renderer.destroy()
+  }
+}

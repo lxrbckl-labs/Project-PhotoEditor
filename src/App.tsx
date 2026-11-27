@@ -2,36 +2,113 @@ import * as React from "react"
 import { toast } from "sonner"
 
 import { Dropzone } from "@/components/dropzone"
-import { Editor, type Photo } from "@/components/editor"
+import { Editor, type Patch } from "@/components/editor"
+import { Filmstrip } from "@/components/filmstrip"
 import { Toaster } from "@/components/ui/sonner"
-import { loadImage } from "@/lib/image"
-
-let nextId = 1
+import { download, loadImage } from "@/lib/image"
+import { createItem, exportAll, type Item } from "@/lib/items"
 
 export function App() {
-  const [photo, setPhoto] = React.useState<Photo | null>(null)
-  const [busy, setBusy] = React.useState(false)
+  const [items, setItems] = React.useState<Item[]>([])
+  const [selectedId, setSelectedId] = React.useState<number | null>(null)
+  /** The selected photo's decoded pixels. Only one photo is held at a time. */
+  const [current, setCurrent] = React.useState<{
+    id: number
+    bitmap: ImageBitmap
+  } | null>(null)
+  const [opening, setOpening] = React.useState(0)
   const [dragging, setDragging] = React.useState(false)
+  const [applyAll, setApplyAll] = React.useState(false)
+  const [savingAll, setSavingAll] = React.useState<number | null>(null)
   const inputRef = React.useRef<HTMLInputElement>(null)
-  const current = React.useRef<Photo | null>(null)
 
-  const open = React.useCallback(async (file: File) => {
-    setBusy(true)
-    try {
-      const bitmap = await loadImage(file)
-      const previous = current.current
-      const next = { id: nextId++, name: file.name, bitmap }
-      current.current = next
-      setPhoto(next)
-      previous?.bitmap.close()
-    } catch {
-      toast.error("This browser could not open that file as a photo.")
-    } finally {
-      setBusy(false)
+  const selected = items.find((item) => item.id === selectedId) ?? null
+  const selectedFile = selected?.file ?? null
+
+  /** Add photos to the batch, one at a time so memory stays flat. */
+  const add = React.useCallback(async (files: File[]) => {
+    if (files.length === 0) return
+    setOpening((count) => count + files.length)
+    let failed = 0
+    for (const file of files) {
+      try {
+        const item = await createItem(file)
+        setItems((list) => [...list, item])
+        setSelectedId((id) => id ?? item.id)
+      } catch {
+        failed++
+      } finally {
+        setOpening((count) => count - 1)
+      }
+    }
+    if (failed > 0) {
+      toast.error(
+        failed === 1
+          ? "This browser could not open one file as a photo."
+          : `This browser could not open ${failed} files as photos.`
+      )
     }
   }, [])
 
-  // Drop and paste work anywhere in the window, with or without a photo open.
+  const patch = React.useCallback(
+    (change: Patch, all: boolean) => {
+      setItems((list) =>
+        list.map((item) =>
+          all || item.id === selectedId
+            ? { ...item, ...(typeof change === "function" ? change(item) : change) }
+            : item
+        )
+      )
+    },
+    [selectedId]
+  )
+
+  const remove = (id: number) => {
+    const index = items.findIndex((item) => item.id === id)
+    if (index < 0) return
+    URL.revokeObjectURL(items[index].thumb)
+    const rest = items.filter((item) => item.id !== id)
+    setItems(rest)
+    if (id === selectedId) {
+      setSelectedId(rest[Math.min(index, rest.length - 1)]?.id ?? null)
+    }
+  }
+
+  const saveAll = async () => {
+    if (savingAll !== null) return
+    setSavingAll(0)
+    try {
+      download(await exportAll(items, setSavingAll), "nightglow.zip")
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error))
+    } finally {
+      setSavingAll(null)
+    }
+  }
+
+  // Decode the selected photo, and let go of the one shown before.
+  React.useEffect(() => {
+    if (selectedId === null || !selectedFile) return
+    let cancelled = false
+    let bitmap: ImageBitmap | null = null
+    loadImage(selectedFile)
+      .then((decoded) => {
+        if (cancelled) {
+          decoded.close()
+          return
+        }
+        bitmap = decoded
+        setCurrent({ id: selectedId, bitmap: decoded })
+      })
+      .catch(() => toast.error("Could not open that photo."))
+    return () => {
+      cancelled = true
+      setCurrent(null)
+      bitmap?.close()
+    }
+  }, [selectedId, selectedFile])
+
+  // Drop and paste work anywhere in the window, with or without photos open.
   React.useEffect(() => {
     const hasFiles = (event: DragEvent) =>
       event.dataTransfer?.types.includes("Files") ?? false
@@ -47,12 +124,10 @@ export function App() {
       if (!hasFiles(event)) return
       event.preventDefault()
       setDragging(false)
-      const file = event.dataTransfer?.files[0]
-      if (file) void open(file)
+      void add([...(event.dataTransfer?.files ?? [])])
     }
     const paste = (event: ClipboardEvent) => {
-      const file = event.clipboardData?.files[0]
-      if (file) void open(file)
+      void add([...(event.clipboardData?.files ?? [])])
     }
     window.addEventListener("dragover", over)
     window.addEventListener("dragleave", leave)
@@ -64,28 +139,50 @@ export function App() {
       window.removeEventListener("drop", drop)
       window.removeEventListener("paste", paste)
     }
-  }, [open])
+  }, [add])
+
+  const pick = () => inputRef.current?.click()
 
   return (
     <div className="flex h-svh flex-col bg-background text-foreground">
       <header className="flex items-center gap-2 border-b px-4 py-3">
         <span className="size-2.5 rounded-full bg-orange-400 shadow-[0_0_10px_2px_rgba(251,146,60,0.7)]" />
         <h1 className="text-sm font-medium tracking-tight">Nightglow</h1>
+        {opening > 0 && (
+          <span className="ml-auto text-xs text-muted-foreground">
+            Opening {opening} {opening === 1 ? "photo" : "photos"}…
+          </span>
+        )}
       </header>
 
-      {photo ? (
-        <Editor
-          key={photo.id}
-          photo={photo}
-          onPick={() => inputRef.current?.click()}
-        />
+      {selected ? (
+        <>
+          <Editor
+            key={selected.id}
+            item={selected}
+            bitmap={current?.id === selected.id ? current.bitmap : null}
+            count={items.length}
+            applyAll={applyAll}
+            onApplyAll={setApplyAll}
+            onPatch={patch}
+            savingAll={savingAll}
+            onSaveAll={saveAll}
+          />
+          <Filmstrip
+            items={items}
+            selectedId={selected.id}
+            onSelect={setSelectedId}
+            onRemove={remove}
+            onAdd={pick}
+          />
+        </>
       ) : (
-        <Dropzone active={dragging} busy={busy} onFile={open} />
+        <Dropzone active={dragging} busy={opening > 0} onPick={pick} />
       )}
 
-      {photo && dragging && (
+      {selected && dragging && (
         <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-background/80 text-sm font-medium">
-          Drop to replace the photo
+          Drop to add photos
         </div>
       )}
 
@@ -93,10 +190,11 @@ export function App() {
         ref={inputRef}
         type="file"
         accept="image/*"
+        multiple
         className="hidden"
+        data-testid="file-input"
         onChange={(event) => {
-          const file = event.target.files?.[0]
-          if (file) void open(file)
+          void add([...(event.target.files ?? [])])
           event.target.value = ""
         }}
       />
