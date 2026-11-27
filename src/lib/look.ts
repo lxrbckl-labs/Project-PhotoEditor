@@ -35,7 +35,10 @@ export type Look = {
 
 type Range = readonly [min: number, max: number]
 
-/** The ranges a roll picks from. Centred on the reference look. */
+/**
+ * The ranges a roll picks from. Started from the reference look, then tuned
+ * by eye. CLAUDE.md records what was changed and why.
+ */
 export const RANGES = {
   exposure: [-0.62, -0.42],
   contrast: [1.03, 1.09],
