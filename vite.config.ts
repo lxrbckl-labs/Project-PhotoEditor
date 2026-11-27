@@ -6,6 +6,9 @@ import { defineConfig } from "vite"
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // Listen on the local network too, and accept the Mac's .local name.
+  server: { host: true, allowedHosts: [".local"] },
+  preview: { host: true, allowedHosts: [".local"] },
   resolve: {
     alias: {
       "@": resolve(import.meta.dirname, "./src"),
