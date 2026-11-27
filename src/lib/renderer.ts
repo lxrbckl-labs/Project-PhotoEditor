@@ -80,7 +80,7 @@ out vec4 o;
 uniform sampler2D uTex;
 void main() { o = texture(uTex, vUv); }`
 
-/** Photo plus bloom, halo and grain. */
+/** Photo plus bloom, halo, grain and specks. */
 const COMPOSITE = `#version 300 es
 precision highp float;
 in vec2 vUv;
@@ -98,6 +98,8 @@ uniform float uGrainColor;
 uniform float uGrainCell;
 uniform vec2 uImageSize;
 uniform uint uSeed;
+uniform float uSpeckDensity;
+uniform float uSpeckStrength;
 ${ADJUST}
 
 uint pcg(uint v) {
@@ -142,6 +144,16 @@ void main() {
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   float protect = 1.0 - 0.5 * smoothstep(0.5, 1.0, l);
   c += grain * uGrainAmount * 0.3 * protect;
+
+  // Specks: a few scattered cells light up in a pure rainbow colour, like
+  // charged particles striking a sensor.
+  if (rnd(cell, 5u) < uSpeckDensity) {
+    float hue = rnd(cell, 6u) * 6.0;
+    vec3 rainbow = clamp(
+      abs(mod(hue + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+    float power = uSpeckStrength * (0.5 + 0.5 * rnd(cell, 7u));
+    c = mix(c, screen(c, rainbow), power);
+  }
 
   o = vec4(clamp(c, 0.0, 1.0), 1.0);
 }`
@@ -404,6 +416,8 @@ export class Renderer {
     gl.uniform1f(p.uniform("uGrainCell"), cell)
     gl.uniform2f(p.uniform("uImageSize"), this.imageW, this.imageH)
     gl.uniform1ui(p.uniform("uSeed"), look.grainSeed >>> 0)
+    gl.uniform1f(p.uniform("uSpeckDensity"), look.speckDensity)
+    gl.uniform1f(p.uniform("uSpeckStrength"), look.speckStrength)
     this.draw()
   }
 

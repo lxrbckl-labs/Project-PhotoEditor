@@ -14,13 +14,15 @@ no server side, only static files.
 
 ## The night glow look
 
-Four layers, modelled on the look of the same name in React Bits' Texture Lab
+Five layers, the first four modelled on the look of the same name in React Bits' Texture Lab
 (written from scratch, not copied):
 
 1. **Adjust**: slightly darker, more contrast, a little more saturation.
 2. **Bloom**: bright areas bleed soft light.
 3. **Halation**: a red to orange fringe around highlights, as on film.
 4. **Grain**: film noise.
+5. **Specks**: a few scattered pixels in pure rainbow colours, as if charged
+   particles had struck the sensor. This one is our own addition.
 
 A roll picks each value from a range in `src/lib/look.ts`. Widen or narrow the
 ranges there to change how far a shuffle can stray.

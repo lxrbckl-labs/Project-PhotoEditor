@@ -1,6 +1,6 @@
 /**
- * A "look" is one roll of the night glow effect: four layers (adjust, bloom,
- * halation, grain) with every value picked inside a range that keeps the
+ * A "look" is one roll of the night glow effect: five layers (adjust, bloom,
+ * halation, grain, specks) with every value picked inside a range that keeps the
  * result recognisably night glow.
  */
 export type Look = {
@@ -25,6 +25,10 @@ export type Look = {
   /** 0 is black and white grain, 1 is fully coloured grain. */
   grainColor: number
   grainSeed: number
+  /** Share of grain cells that turn into a rainbow speck (0 to 1). */
+  speckDensity: number
+  /** How strongly a speck shows over the photo (0 to 1). */
+  speckStrength: number
 }
 
 type Range = readonly [min: number, max: number]
@@ -32,8 +36,8 @@ type Range = readonly [min: number, max: number]
 /** The ranges a roll picks from. Centred on the reference look. */
 export const RANGES = {
   exposure: [-0.3, -0.1],
-  contrast: [1.1, 1.3],
-  saturation: [1.0, 1.25],
+  contrast: [1.06, 1.18],
+  saturation: [1.0, 1.15],
   bloomThreshold: [0.4, 0.6],
   bloomIntensity: [0.7, 1.3],
   bloomRadius: [0.7, 1.4],
@@ -43,6 +47,8 @@ export const RANGES = {
   grainAmount: [0.15, 0.35],
   grainSize: [1.0, 2.0],
   grainColor: [0.05, 0.3],
+  speckDensity: [0.001, 0.003],
+  speckStrength: [0.5, 0.9],
 } as const satisfies Record<string, Range>
 
 /** Halo hue in degrees. Runs from pink through red to orange, across 0. */
@@ -98,5 +104,7 @@ export function randomLook(rand: () => number = Math.random): Look {
     grainSize: pick(RANGES.grainSize, rand),
     grainColor: pick(RANGES.grainColor, rand),
     grainSeed: Math.floor(rand() * 0xffffffff),
+    speckDensity: pick(RANGES.speckDensity, rand),
+    speckStrength: pick(RANGES.speckStrength, rand),
   }
 }
