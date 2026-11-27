@@ -38,10 +38,10 @@ type Range = readonly [min: number, max: number]
 /** The ranges a roll picks from. Centred on the reference look. */
 export const RANGES = {
   exposure: [-0.3, -0.1],
-  contrast: [1.06, 1.18],
-  saturation: [1.0, 1.15],
+  contrast: [1.03, 1.09],
+  saturation: [1.0, 1.075],
   bloomThreshold: [0.4, 0.6],
-  bloomIntensity: [0.7, 1.3],
+  bloomIntensity: [0.35, 0.65],
   bloomRadius: [0.7, 1.4],
   halationThreshold: [0.3, 0.5],
   halationIntensity: [0.45, 0.95],
