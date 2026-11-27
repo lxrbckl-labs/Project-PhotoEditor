@@ -27,8 +27,10 @@ export type Look = {
   grainSeed: number
   /** Share of grain cells that turn into a rainbow speck (0 to 1). */
   speckDensity: number
-  /** Brightness a speck adds, on the same scale as the grain (0 to 1). */
+  /** Brightness the faintest specks add, about grain level (0 to 1). */
   speckStrength: number
+  /** Brightness the rare strongest specks add (0 to 1). */
+  speckPeak: number
 }
 
 type Range = readonly [min: number, max: number]
@@ -47,8 +49,9 @@ export const RANGES = {
   grainAmount: [0.15, 0.35],
   grainSize: [1.0, 2.0],
   grainColor: [0.05, 0.3],
-  speckDensity: [0.0012, 0.0035],
-  speckStrength: [0.08, 0.16],
+  speckDensity: [0.0016, 0.0042],
+  speckStrength: [0.05, 0.1],
+  speckPeak: [0.3, 0.5],
 } as const satisfies Record<string, Range>
 
 /** Halo hue in degrees. Runs from pink through red to orange, across 0. */
@@ -106,5 +109,6 @@ export function randomLook(rand: () => number = Math.random): Look {
     grainSeed: Math.floor(rand() * 0xffffffff),
     speckDensity: pick(RANGES.speckDensity, rand),
     speckStrength: pick(RANGES.speckStrength, rand),
+    speckPeak: pick(RANGES.speckPeak, rand),
   }
 }

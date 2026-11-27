@@ -100,6 +100,7 @@ uniform vec2 uImageSize;
 uniform uint uSeed;
 uniform float uSpeckDensity;
 uniform float uSpeckStrength;
+uniform float uSpeckPeak;
 ${ADJUST}
 
 uint pcg(uint v) {
@@ -156,7 +157,10 @@ void main() {
     vec3 rainbow = clamp(
       abs(mod(hue + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
     rainbow = mix(rainbow, vec3(1.0), rnd(cell, 9u) * 0.4);
-    float power = uSpeckStrength * (0.5 + 0.5 * rnd(cell, 7u));
+    // A spectrum of strengths: most specks sit near the faint end and only
+    // a few reach the peak.
+    float rank = rnd(cell, 7u);
+    float power = mix(uSpeckStrength, uSpeckPeak, rank * rank * rank);
     c += rainbow * power * protect;
   }
 
@@ -423,6 +427,7 @@ export class Renderer {
     gl.uniform1ui(p.uniform("uSeed"), look.grainSeed >>> 0)
     gl.uniform1f(p.uniform("uSpeckDensity"), look.speckDensity)
     gl.uniform1f(p.uniform("uSpeckStrength"), look.speckStrength)
+    gl.uniform1f(p.uniform("uSpeckPeak"), look.speckPeak)
     this.draw()
   }
 
