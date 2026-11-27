@@ -1,0 +1,8 @@
+services:
+  nightglow:
+    build: .
+    image: nightglow
+    container_name: nightglow
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
