@@ -37,7 +37,7 @@ type Range = readonly [min: number, max: number]
 
 /** The ranges a roll picks from. Centred on the reference look. */
 export const RANGES = {
-  exposure: [-0.3, -0.1],
+  exposure: [-0.62, -0.42],
   contrast: [1.03, 1.09],
   saturation: [1.0, 1.075],
   bloomThreshold: [0.4, 0.6],
@@ -49,7 +49,7 @@ export const RANGES = {
   grainAmount: [0.15, 0.35],
   grainSize: [1.0, 2.0],
   grainColor: [0.05, 0.3],
-  speckDensity: [0.0016, 0.0042],
+  speckDensity: [0.0011, 0.0029],
   speckStrength: [0.04, 0.08],
   speckPeak: [0.24, 0.4],
 } as const satisfies Record<string, Range>
