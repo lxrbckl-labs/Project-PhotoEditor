@@ -342,7 +342,12 @@ export function App() {
   return (
     <div className="relative isolate flex h-svh flex-col bg-background text-foreground">
       {/* The animated background, behind everything else. */}
-      <Heatwave className="!absolute inset-0 -z-10" aria-hidden="true" />
+      <Heatwave
+        className="!absolute inset-0 -z-10"
+        mouseInteraction={false}
+        clickWave={false}
+        aria-hidden="true"
+      />
       {/* No header bar: what it held floats in the corner, when needed. */}
       {(opening > 0 || selected) && (
         <div className="absolute top-3 right-3 z-20 flex items-center gap-2 rounded-full border bg-background/60 py-1 pr-1 pl-3 backdrop-blur-md">
