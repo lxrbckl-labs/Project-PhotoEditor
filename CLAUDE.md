@@ -1,23 +1,31 @@
-# Nightglow
+# Project-PhotoEditor
 
 A small browser photo editor: open one photo or a batch, crop, apply a random
-"night glow" look, download PNGs. Everything runs in the browser. There is no
+"night glow" look, download. Everything runs in the browser. There is no
 backend and photos never leave the device. `README.md` describes the features
 and the file layout; this file is how to work on it and how to deploy it.
+It was called Nightglow until 2026-12-11; the look keeps that name (export
+files end in `-nightglow`, and the browser storage keys still say
+`nightglow` so saved sessions survive).
 
-## State as of 2026-11-27
+Where it is headed: a one-click photo edit tool for Instagram and Facebook,
+with more looks than the night glow.
 
-- **Local only.** The repo lives at `~/Documents/HiveDeck-Labs/Nightglow` on
-  the MacBook. It has no GitHub remote and has never been pushed. Alex chose
-  this; do not create a remote or push without his word.
-- **Not deployed.** It has only ever run from the dev server on the MacBook.
-- **The Docker image has never been built.** `Dockerfile`, `nginx.conf` and
-  `compose.yaml` are written but untested: Docker Desktop on the MacBook would
-  not start that day. The steps the Dockerfile runs (`pnpm install
-  --frozen-lockfile`, `pnpm build`) pass locally. Expect to debug the nginx
-  stage on the first real build.
-- **Tuned on synthetic test images and Alex's own photos by eye**, through him
-  reloading the page. Never tested on a phone or with a large real batch.
+## State as of 2026-12-11
+
+- **Repo:** `lxrbckl-labs/Project-PhotoEditor`, public. Local checkout on the
+  MacBook at `~/Documents/HiveDeck-Labs/Project-PhotoEditor`.
+- **Image:** `lxrbckl/project-photoeditor:main` on Docker Hub, built by the
+  shared workflow (see Publish below). Built and smoke-tested locally
+  (read-only, no capabilities) on 2026-12-11; not yet published or deployed.
+- **Deploy target:** the Mac mini, behind Caddy, rolled by Watchtower.
+- **Safari on the MacBook could not finish any download on 2026-12-11**, from
+  any site, not just this app (a plain 185-byte file from a local server
+  stalled at "Zero KB, stopped" too). That is a Safari problem on that Mac,
+  not the app's. To work around it on the dev server, saving from
+  `localhost` posts the file to the Vite server, which writes it into
+  `~/Downloads` (`saveToDownloads` in `vite.config.ts`, loopback only). The
+  built site always uses a normal browser download.
 
 ## Run it
 
@@ -26,10 +34,9 @@ pnpm install
 pnpm dev --port 5199
 ```
 
-The dev server listens on the local network (`server.host` in
-`vite.config.ts`), so other devices on the same Wi-Fi reach it at
-`http://Alexs-MacBook-Pro.local:5199`. The MacBook's IP is dynamic; use the
-`.local` name.
+The dev server also listens on the local network (`server.host` in
+`vite.config.ts`), so a phone on the same Wi-Fi reaches it at the Mac's
+`.local` name on port 5199.
 
 Checks, all of which must pass before a commit:
 
@@ -40,33 +47,45 @@ pnpm lint
 pnpm build
 ```
 
-## Deploy it (when Alex asks)
+## Publish (Alex's call, per release)
 
-Deploying belongs on the Mac mini, behind Caddy, like every other stack. It
-needs Alex's word, and so does pushing the repo anywhere.
+Pushing to `main` runs `.github/workflows/dockerhub-build-push.yml`, which
+calls `lxrbckl-labs/.github/.github/workflows/dockerhub-build-push.yml@main`.
+That shared workflow **only builds when the head commit message starts with
+`publish`**; any other push reports `skipped` and ships nothing. Releasing is
+an explicit act on Alex's word:
 
-1. **Get the code to the mini.** Either create a private repo (ask Alex which
-   account; personal work defaults to `lxRbckl`) and clone it on the mini, or
-   copy the folder over. There is no remote today.
-2. **Build and start the container** from the project folder on the mini:
+```bash
+git commit --allow-empty -m "publish" && git push
+```
+
+It builds arm64 natively and pushes `:main` and `:<sha>`. Never author a
+`publish` commit without Alex saying so. The Docker Hub credentials come from
+the org secrets via `secrets: inherit`.
+
+## Deploy on the mini (when Alex asks)
+
+1. Clone the repo on the mini.
+2. Pick a free host port and start it from the clone:
 
    ```bash
-   docker compose up -d --build
+   PHOTOEDITOR_PORT=<port> docker compose pull
+   PHOTOEDITOR_PORT=<port> docker compose up -d
    ```
 
-   It serves on port 8080 as a non-root user. If 8080 is taken on the mini,
-   change the left side of `ports` in `compose.yaml`.
-3. **Check it locally on the mini** before touching Caddy: the page should
-   load from `http://localhost:8080` and `/assets/*` should come back with a
-   long cache header.
-4. **Add a Caddy site** in `~/caddyfile` on the mini that reverse proxies a
-   hostname to the container's port, following the pattern of the existing
-   entries, then reload Caddy. Ask Alex for the hostname.
-5. **Verify from a phone**: open a photo, shuffle, download. On iPhone the
+   It binds `127.0.0.1` only, read-only, all capabilities dropped. The
+   `com.centurylinklabs.watchtower.enable=true` label is set in case the
+   mini's Watchtower runs with label scoping.
+3. Check `curl -I http://127.0.0.1:<port>/` and that `/assets/*` comes back
+   with a long cache header.
+4. Add a Caddy site in `~/caddyfile` that reverse proxies a hostname (ask
+   Alex which) to `127.0.0.1:<port>`, following the existing entries; run
+   `caddy validate`, then reload.
+5. Verify from a phone: open a photo, shuffle, download. On iPhone the
    download goes to the Files app.
 
-The app has no login and stores nothing, so it needs no secrets, volumes or
-rate limits.
+The app has no login and stores nothing server side, so it needs no secrets,
+volumes or rate limits.
 
 ## How the look works
 

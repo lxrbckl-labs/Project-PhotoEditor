@@ -1,8 +1,27 @@
+# Runs the published image from Docker Hub. Watchtower on the mini re-pulls
+# :main and restarts the container after each `publish` build.
+#
+#   docker compose pull && docker compose up -d
+#
+# Caddy on the host reverse proxies to 127.0.0.1:${PHOTOEDITOR_PORT}. To try a
+# local build instead of the published image: docker compose up -d --build
 services:
-  nightglow:
+  photoeditor:
+    image: lxrbckl/project-photoeditor:main
     build: .
-    image: nightglow
-    container_name: nightglow
+    container_name: project-photoeditor
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      - "127.0.0.1:${PHOTOEDITOR_PORT:-8080}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    labels:
+      - com.centurylinklabs.watchtower.enable=true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

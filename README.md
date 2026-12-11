@@ -1,8 +1,9 @@
-# Nightglow
+# Project-PhotoEditor
 
-A very small photo editor that runs in the browser. Drop one photo or many,
-crop, give them a night glow, download PNGs. Photos never leave the device: there is
-no server side, only static files.
+A small photo editor that runs in the browser: one click gives a photo a look,
+ready for Instagram or Facebook. Drop one photo or many, crop, give them a
+night glow, download. Photos never leave the device: there is no server side,
+only static files.
 
 ## What it does
 
@@ -66,12 +67,30 @@ Checks: `pnpm test`, `pnpm typecheck`, `pnpm lint`.
 
 ## Run in Docker
 
+The image is published to Docker Hub as `lxrbckl/project-photoeditor:main`.
+
 ```bash
-docker compose up -d --build
+docker compose pull && docker compose up -d     # the published image
+docker compose up -d --build                    # or build it here
 ```
 
 The container serves the built site with nginx on port 8080 as a non-root
-user. Put a reverse proxy in front of it for HTTPS.
+user with a read-only filesystem, published on `127.0.0.1:${PHOTOEDITOR_PORT:-8080}`.
+Put a reverse proxy in front of it for HTTPS.
+
+## Publishing
+
+`.github/workflows/dockerhub-build-push.yml` calls the shared
+`lxrbckl-labs/.github` workflow on every push to `main`, but it only builds
+when the commit message starts with `publish`. So ordinary pushes ship
+nothing; a release is a commit named `publish` (an empty one is fine):
+
+```bash
+git commit --allow-empty -m "publish" && git push
+```
+
+The arm64 image lands on Docker Hub as `:main` and `:<sha>`, and Watchtower on
+the host rolls the container.
 
 ## Limits
 

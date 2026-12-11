@@ -1,0 +1,17 @@
+name: dockerhub-build-push
+
+# Builds the image and pushes lxrbckl/project-photoeditor:main to Docker Hub,
+# where Watchtower on the mini picks it up. The shared workflow builds only
+# when the commit message starts with "publish"; every other push is skipped.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  docker:
+    uses: lxrbckl-labs/.github/.github/workflows/dockerhub-build-push.yml@main
+    secrets: inherit
+    with:
+      caller_event_name: ${{ github.event_name }}
+      caller_commit_message: ${{ github.event.head_commit.message }}

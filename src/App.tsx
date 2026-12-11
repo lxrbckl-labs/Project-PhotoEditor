@@ -224,7 +224,7 @@ export function App() {
     <div className="flex h-svh flex-col bg-background text-foreground">
       <header className="flex items-center gap-2 border-b px-4 py-3">
         <span className="size-2.5 rounded-full bg-orange-400 shadow-[0_0_10px_2px_rgba(251,146,60,0.7)]" />
-        <h1 className="text-sm font-medium tracking-tight">Nightglow</h1>
+        <h1 className="text-sm font-medium tracking-tight">Photo Editor</h1>
         {opening > 0 && (
           <span className="ml-auto text-xs text-muted-foreground">
             Opening {opening} {opening === 1 ? "photo" : "photos"}…
