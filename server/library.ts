@@ -101,35 +101,54 @@ export type NewPhoto = {
 export type AddResult =
   { saved: true; photo: Photo } | { saved: false; existing: Photo }
 
-/** Where notifications appear on screen. */
-export const TOAST_POSITIONS = [
+/** The spots on screen where notifications or the profile photo can sit. */
+export const POSITIONS = [
   "top-left",
   "top-center",
   "top-right",
   "bottom-left",
   "bottom-center",
-  // Not bottom right: your profile photo sits there.
+  "bottom-right",
 ] as const
-export type ToastPosition = (typeof TOAST_POSITIONS)[number]
+export type Position = (typeof POSITIONS)[number]
+/** Kept for the name used before the profile photo could move. */
+export const TOAST_POSITIONS = POSITIONS
+export type ToastPosition = Position
 
-/** A person's own settings. */
-export type Settings = { toastPosition: ToastPosition }
+/**
+ * A person's own settings. Notifications and the profile photo each take a
+ * spot, never the same one.
+ */
+export type Settings = { toastPosition: Position; avatarPosition: Position }
 
-export const DEFAULT_SETTINGS: Settings = { toastPosition: "top-center" }
+export const DEFAULT_SETTINGS: Settings = {
+  toastPosition: "top-center",
+  avatarPosition: "bottom-right",
+}
 
-/** Settings as stored, with anything unknown or missing set to the default. */
+const isPosition = (value: unknown): value is Position =>
+  POSITIONS.includes(value as Position)
+
+/**
+ * Settings as stored: anything unknown or missing is the default, and if
+ * the two spots clash, notifications move to the first free spot of
+ * top middle, bottom middle.
+ */
 export function cleanSettings(raw: unknown): Settings {
   const value = (raw && typeof raw === "object" ? raw : {}) as Record<
     string,
     unknown
   >
-  return {
-    toastPosition: TOAST_POSITIONS.includes(
-      value.toastPosition as ToastPosition
-    )
-      ? (value.toastPosition as ToastPosition)
-      : DEFAULT_SETTINGS.toastPosition,
-  }
+  const avatarPosition = isPosition(value.avatarPosition)
+    ? value.avatarPosition
+    : DEFAULT_SETTINGS.avatarPosition
+  let toastPosition = isPosition(value.toastPosition)
+    ? value.toastPosition
+    : DEFAULT_SETTINGS.toastPosition
+  if (toastPosition === avatarPosition)
+    toastPosition =
+      avatarPosition === "top-center" ? "bottom-center" : "top-center"
+  return { toastPosition, avatarPosition }
 }
 
 export type User = {

@@ -3,17 +3,19 @@
  * mirror server/library.ts.
  */
 
-export const TOAST_POSITIONS = [
+/** Spots on screen for notifications or the profile photo. */
+export const POSITIONS = [
   "top-left",
   "top-center",
   "top-right",
   "bottom-left",
   "bottom-center",
-  // Not bottom right: your profile photo sits there.
+  "bottom-right",
 ] as const
-export type ToastPosition = (typeof TOAST_POSITIONS)[number]
+export type Position = (typeof POSITIONS)[number]
 
-export type Settings = { toastPosition: ToastPosition }
+/** Notifications and the profile photo each take a spot, never the same. */
+export type Settings = { toastPosition: Position; avatarPosition: Position }
 
 export type User = {
   id: number
@@ -58,49 +60,16 @@ export const updateMe = (change: {
   displayName?: string
   settings?: Partial<Settings>
 }) => call<User>("/me", json("PATCH", change))
-export const changePassword = (current: string, next: string) =>
-  call<void>("/me/password", json("PUT", { current, next }))
 export const clearAvatar = () => call<User>("/me/avatar", { method: "DELETE" })
 
 /** The profile photo's address, or null; it changes when the photo does. */
 export const avatarUrl = (user: User) =>
   user.avatar === null ? null : `/api/me/avatar?v=${user.avatar}`
 
-/** Longest side of a stored profile photo, in pixels. */
-const AVATAR_SIDE = 256
-
-/** Crop a picture to a centred square, shrink it, and make it the profile photo. */
-export async function uploadAvatar(file: Blob): Promise<User> {
-  const bitmap = await createImageBitmap(file, {
-    imageOrientation: "from-image",
+/** Make an already cropped square picture (AvatarCrop) the profile photo. */
+export const uploadAvatar = (picture: Blob) =>
+  call<User>("/me/avatar", {
+    method: "PUT",
+    headers: { "Content-Type": "image/jpeg" },
+    body: picture,
   })
-  try {
-    const side = Math.min(bitmap.width, bitmap.height)
-    const canvas = document.createElement("canvas")
-    canvas.width = canvas.height = Math.min(AVATAR_SIDE, side)
-    const context = canvas.getContext("2d")
-    if (!context) throw new Error("Could not read that picture.")
-    context.drawImage(
-      bitmap,
-      (bitmap.width - side) / 2,
-      (bitmap.height - side) / 2,
-      side,
-      side,
-      0,
-      0,
-      canvas.width,
-      canvas.height
-    )
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, "image/jpeg", 0.88)
-    )
-    if (!blob) throw new Error("Could not read that picture.")
-    return call<User>("/me/avatar", {
-      method: "PUT",
-      headers: { "Content-Type": "image/jpeg" },
-      body: blob,
-    })
-  } finally {
-    bitmap.close()
-  }
-}

@@ -29,11 +29,22 @@ import {
   type Folder,
   type Photo,
 } from "@/lib/library"
-import type { User } from "@/lib/auth"
+import type { Position, User } from "@/lib/auth"
+import { cn } from "@/lib/utils"
 import { loadSession, saveSession, toStored } from "@/lib/session"
 import { readStamp } from "../shared/marker.ts"
 
 const QUALITY_KEY = "nightglow.quality"
+
+/** Where each screen spot is, for the profile photo. */
+const SPOT: Record<Position, string> = {
+  "top-left": "top-3 left-3",
+  "top-center": "top-3 left-1/2 -translate-x-1/2",
+  "top-right": "top-3 right-3",
+  "bottom-left": "bottom-3 left-3",
+  "bottom-center": "bottom-3 left-1/2 -translate-x-1/2",
+  "bottom-right": "bottom-3 right-3",
+}
 
 /** The Quality slider as last left, or lossless the first time. */
 function storedQuality(): number {
@@ -417,11 +428,30 @@ export function App({ user, onUser, onSignOut }: AppProps) {
 
   const pick = () => inputRef.current?.click()
 
+  // Top right is also where the editing pill sits; there the photo joins it.
+  const avatarInPill = user.settings.avatarPosition === "top-right"
+  const profileButton = (
+    <button
+      type="button"
+      onClick={() => setSettingsOpen(true)}
+      className={cn(
+        "block rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        !avatarInPill &&
+          "border bg-background/60 p-1 backdrop-blur-[10px] backdrop-grayscale"
+      )}
+      aria-label="Settings"
+      title={`${user.displayName} · Settings`}
+      data-testid="profile"
+    >
+      <Avatar user={user} className="size-8" />
+    </button>
+  )
+
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       {/* No header bar: while editing, a pill in the corner switches between
           the editor and the folders. */}
-      {(opening > 0 || selected) && (
+      {(opening > 0 || selected || avatarInPill) && (
         <div className="absolute top-3 right-3 z-20 flex items-center gap-1 rounded-full border bg-background/60 p-1 backdrop-blur-[10px] backdrop-grayscale">
           {opening > 0 && (
             <span className="pl-2 text-xs text-muted-foreground">
@@ -445,19 +475,18 @@ export function App({ user, onUser, onSignOut }: AppProps) {
                 : `Back to editor (${items.length})`}
             </Button>
           )}
+          {avatarInPill && profileButton}
         </div>
       )}
-      {/* Your profile photo, bottom right: opens Settings. */}
-      <button
-        type="button"
-        onClick={() => setSettingsOpen(true)}
-        className="absolute right-3 bottom-3 z-20 rounded-full border bg-background/60 p-1 backdrop-blur-[10px] backdrop-grayscale outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        aria-label="Settings"
-        title={`${user.displayName} · Settings`}
-        data-testid="profile"
-      >
-        <Avatar user={user} className="size-8" />
-      </button>
+      {/* Your profile photo, where you put it (Settings): opens Settings.
+          Top right it joins the editing pill instead of sitting on it. */}
+      {!avatarInPill && (
+        <div
+          className={cn("absolute z-20", SPOT[user.settings.avatarPosition])}
+        >
+          {profileButton}
+        </div>
+      )}
       <SettingsDialog
         user={user}
         open={settingsOpen}

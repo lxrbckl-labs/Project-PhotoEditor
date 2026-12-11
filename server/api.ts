@@ -2,9 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http"
 
 import {
   checkPassword,
-  hashPassword,
   Lockout,
-  MIN_PASSWORD,
   newSession,
   sameOrigin,
   SESSION_DAYS,
@@ -37,8 +35,7 @@ import { readStamp } from "../shared/marker.ts"
  *   POST   /api/auth/logout                  sign out
  *   GET    /api/me                           the signed-in person
  *   PATCH  /api/me  {displayName?, settings?}  change them
- *   PUT    /api/me/password  {current, next}  change the password; signs
- *                                            out everywhere else
+ *   (No password changes here: `pnpm users password` on the server.)
  *   GET    /api/me/avatar                    the profile photo
  *   PUT    /api/me/avatar    (image body)    set it; DELETE clears it
  *
@@ -199,17 +196,6 @@ function address(req: IncomingMessage): string {
   return first || req.socket.remoteAddress || "unknown"
 }
 
-/** A password from a request, long enough to accept. */
-function password(raw: unknown): string {
-  if (typeof raw !== "string" || raw.length < MIN_PASSWORD)
-    throw new HttpError(
-      400,
-      `Use a password of at least ${MIN_PASSWORD} characters.`
-    )
-  if (raw.length > 512) throw new HttpError(400, "That password is too long.")
-  return raw
-}
-
 /** Sign this browser in as `user`: a new session and its cookie. */
 function signIn(
   library: Library,
@@ -302,6 +288,15 @@ export async function handleApi(
         if (method === "GET") return send(res, 200, user)
         if (method === "PATCH") {
           const body = await readJson(req)
+          const wanted = { ...user.settings, ...(body.settings as object) }
+          if (
+            body.settings !== undefined &&
+            wanted.toastPosition === wanted.avatarPosition
+          )
+            throw new HttpError(
+              400,
+              "Notifications and your profile photo can't share a spot."
+            )
           return changed(
             200,
             library.updateUser(user.id, {
@@ -319,19 +314,6 @@ export async function handleApi(
             })
           )
         }
-      }
-      if (parts[1] === "password" && method === "PUT") {
-        const body = await readJson(req)
-        const found = library.login(user.username)
-        if (
-          !found ||
-          typeof body.current !== "string" ||
-          !(await checkPassword(body.current, found.password))
-        )
-          throw new HttpError(401, "Your current password is not right.")
-        library.setPassword(user.id, await hashPassword(password(body.next)))
-        library.deleteSessionsFor(user.id, tokenFor(secret!))
-        return changed(204)
       }
       if (parts[1] === "avatar") {
         if (method === "GET" || method === "HEAD") {

@@ -172,7 +172,7 @@ describe("accounts over the API", () => {
     expect(await read(await get("/folders", b))).toEqual([])
   })
 
-  it("saves settings, a profile photo and a new password", async () => {
+  it("saves settings and a profile photo; no password changes", async () => {
     const signup = await make({
       username: "alex",
       password: "long enough",
@@ -193,11 +193,23 @@ describe("accounts over the API", () => {
     expect(me.settings.toastPosition).toBe("bottom-left")
     me = await read(await patch({ settings: { toastPosition: "sideways" } }))
     expect(me.settings.toastPosition).toBe("top-center")
-    // Bottom right is taken by the profile photo.
+    // The profile photo sits bottom right by default, and can move; the
+    // two never share a spot.
+    expect(
+      (await patch({ settings: { toastPosition: "bottom-right" } })).status
+    ).toBe(400)
+    me = await read(await patch({ settings: { avatarPosition: "top-left" } }))
+    expect(me.settings).toEqual({
+      toastPosition: "top-center",
+      avatarPosition: "top-left",
+    })
+    expect(
+      (await patch({ settings: { toastPosition: "top-left" } })).status
+    ).toBe(400)
     me = await read(
       await patch({ settings: { toastPosition: "bottom-right" } })
     )
-    expect(me.settings.toastPosition).toBe("top-center")
+    expect(me.settings.toastPosition).toBe("bottom-right")
     me = await read(await patch({ displayName: "  Alex  " }))
     expect(me.displayName).toBe("Alex")
 
@@ -220,24 +232,18 @@ describe("accounts over the API", () => {
     })
     expect(notImage.status).toBe(400)
 
-    const change = (current: string, next: string) =>
-      fetch(`${base}/me/password`, {
-        method: "PUT",
-        headers: { "content-type": "application/json", cookie },
-        body: JSON.stringify({ current, next }),
-      })
-    expect((await change("wrong pass", "brand new pass")).status).toBe(401)
-    expect((await change("long enough", "brand new pass")).status).toBe(204)
-    // This browser stays signed in; every other one is signed out.
-    expect((await get("/me", cookie)).status).toBe(200)
-    expect((await get("/me", other)).status).toBe(401)
+    // Passwords are not changed through the app.
+    const change = await fetch(`${base}/me/password`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ current: "long enough", next: "brand new pass" }),
+    })
+    expect(change.status).toBe(404)
+    // Nothing changed: both sign-ins still work, with the old password.
+    expect((await get("/me", other)).status).toBe(200)
     expect(
-      (
-        await post("/auth/login", {
-          username: "alex",
-          password: "brand new pass",
-        })
-      ).status
+      (await post("/auth/login", { username: "alex", password: "long enough" }))
+        .status
     ).toBe(200)
   })
 

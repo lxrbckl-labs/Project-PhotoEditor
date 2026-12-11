@@ -8,7 +8,7 @@
  *
  * New passwords are random and are written to accounts.txt in the data
  * folder (DATA_DIR, default ./data), readable only by you, never printed.
- * Hand each one to its person and have them change it in Settings.
+ * Hand each one to its person. Passwords change only here, never in the app.
  */
 import { appendFileSync, chmodSync } from "node:fs"
 import { randomInt } from "node:crypto"

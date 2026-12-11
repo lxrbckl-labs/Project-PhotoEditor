@@ -1,8 +1,10 @@
 import * as React from "react"
-import { CameraIcon, KeyRoundIcon, LogOutIcon, Trash2Icon } from "lucide-react"
+import { CameraIcon, LogOutIcon, Trash2Icon } from "lucide-react"
 import { toast } from "sonner"
 
+import { AvatarCrop } from "@/components/avatar-crop"
 import { InlineName } from "@/components/inline-name"
+import { LayoutPicker } from "@/components/layout-picker"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -11,16 +13,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import {
   avatarUrl,
-  changePassword,
   clearAvatar,
-  TOAST_POSITIONS,
   updateMe,
   uploadAvatar,
-  type ToastPosition,
+  type Position,
   type User,
 } from "@/lib/auth"
 import { cn } from "@/lib/utils"
@@ -58,17 +56,10 @@ export function Avatar({
   )
 }
 
-const POSITION_LABEL: Record<ToastPosition, string> = {
-  "top-left": "Top left",
-  "top-center": "Top middle",
-  "top-right": "Top right",
-  "bottom-left": "Bottom left",
-  "bottom-center": "Bottom middle",
-}
-
 /**
  * Your profile and your settings: profile photo, name, where notifications
- * appear, password, and signing out.
+ * and your photo appear, and signing out. Passwords are changed on the
+ * server (`pnpm users password`), not here.
  */
 export function SettingsDialog({
   user,
@@ -85,16 +76,15 @@ export function SettingsDialog({
   onSignOut: () => void
 }) {
   const fileRef = React.useRef<HTMLInputElement>(null)
+  /** A picture being cropped before it becomes the profile photo. */
+  const [cropping, setCropping] = React.useState<File | null>(null)
   const [busyPhoto, setBusyPhoto] = React.useState(false)
-  const [current, setCurrent] = React.useState("")
-  const [next, setNext] = React.useState("")
-  const [savingPassword, setSavingPassword] = React.useState(false)
 
-  const pickPhoto = async (file: File | undefined) => {
-    if (!file) return
+  const savePhoto = async (picture: Blob) => {
+    setCropping(null)
     setBusyPhoto(true)
     try {
-      onUser(await uploadAvatar(file))
+      onUser(await uploadAvatar(picture))
     } catch (error) {
       fail(error)
     } finally {
@@ -118,7 +108,7 @@ export function SettingsDialog({
     }
   }
 
-  const place = async (toastPosition: ToastPosition) => {
+  const placeToasts = async (toastPosition: Position) => {
     try {
       onUser(await updateMe({ settings: { toastPosition } }))
       // Show where they will appear from now on.
@@ -128,19 +118,11 @@ export function SettingsDialog({
     }
   }
 
-  const savePassword = async (event: React.FormEvent) => {
-    event.preventDefault()
-    if (savingPassword) return
-    setSavingPassword(true)
+  const placeAvatar = async (avatarPosition: Position) => {
     try {
-      await changePassword(current, next)
-      setCurrent("")
-      setNext("")
-      toast.success("Password changed. Other devices are signed out.")
+      onUser(await updateMe({ settings: { avatarPosition } }))
     } catch (error) {
       fail(error)
-    } finally {
-      setSavingPassword(false)
     }
   }
 
@@ -200,106 +182,39 @@ export function SettingsDialog({
             accept="image/*"
             className="hidden"
             onChange={(event) => {
-              void pickPhoto(event.target.files?.[0])
+              setCropping(event.target.files?.[0] ?? null)
               event.target.value = ""
             }}
           />
         </section>
 
-        {/* Where notifications appear: pick a spot on a little screen. */}
+        {/* Where notifications and your photo sit: drag them on a little screen. */}
         <section className="space-y-3 border-b p-5">
           <div>
-            <h3 className="text-sm font-medium">Notifications</h3>
+            <h3 className="text-sm font-medium">Layout</h3>
             <p className="text-xs text-muted-foreground">
-              Where messages pop up on your screen.
+              Drag notifications and your photo to where you want them. They
+              can't share a spot.
             </p>
           </div>
-          <div
-            role="radiogroup"
-            aria-label="Notification position"
-            className="grid aspect-[16/9] w-full grid-cols-3 grid-rows-2 gap-2 rounded-xl border border-input bg-input/20 p-2"
-          >
-            {TOAST_POSITIONS.map((position) => {
-              const chosen = user.settings.toastPosition === position
-              const [vertical, horizontal] = position.split("-")
-              return (
-                <button
-                  key={position}
-                  type="button"
-                  role="radio"
-                  aria-checked={chosen}
-                  aria-label={POSITION_LABEL[position]}
-                  title={POSITION_LABEL[position]}
-                  onClick={() => void place(position)}
-                  className={cn(
-                    "flex rounded-lg p-2 transition-colors outline-none hover:bg-input/40 focus-visible:ring-2 focus-visible:ring-ring",
-                    vertical === "top" ? "items-start" : "items-end",
-                    horizontal === "left"
-                      ? "justify-start"
-                      : horizontal === "right"
-                        ? "justify-end"
-                        : "justify-center",
-                    chosen && "bg-input/40"
-                  )}
-                >
-                  <span
-                    className={cn(
-                      "h-2.5 w-10 rounded-full transition-colors",
-                      chosen ? "bg-foreground" : "bg-muted-foreground/40"
-                    )}
-                  />
-                </button>
-              )
-            })}
-            {/* Bottom right is where your profile photo sits. */}
-            <span
-              className="flex items-end justify-end p-1.5 opacity-60"
-              title="Your profile photo is here"
-            >
-              <Avatar user={user} className="size-5 text-[10px]" />
-            </span>
-          </div>
+          <LayoutPicker
+            places={{
+              toast: user.settings.toastPosition,
+              avatar: user.settings.avatarPosition,
+            }}
+            render={{
+              toast: (
+                <span className="block h-3 w-12 rounded-full bg-foreground shadow-sm" />
+              ),
+              avatar: <Avatar user={user} className="size-7 text-[10px]" />,
+            }}
+            onMove={(piece, position) =>
+              void (piece === "toast"
+                ? placeToasts(position)
+                : placeAvatar(position))
+            }
+          />
         </section>
-
-        {/* Password. */}
-        <form onSubmit={savePassword} className="space-y-3 border-b p-5">
-          <h3 className="text-sm font-medium">Password</h3>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="current-password" className="text-xs">
-                Current
-              </Label>
-              <Input
-                id="current-password"
-                type="password"
-                autoComplete="current-password"
-                value={current}
-                onChange={(event) => setCurrent(event.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="new-password" className="text-xs">
-                New (8 or more)
-              </Label>
-              <Input
-                id="new-password"
-                type="password"
-                autoComplete="new-password"
-                value={next}
-                onChange={(event) => setNext(event.target.value)}
-              />
-            </div>
-          </div>
-          <Button
-            type="submit"
-            variant="outline"
-            size="sm"
-            disabled={savingPassword || !current || next.length < 8}
-          >
-            <KeyRoundIcon />
-            {savingPassword ? "Changing…" : "Change password"}
-          </Button>
-        </form>
 
         <div className="flex justify-end p-5">
           <Button variant="outline" size="sm" onClick={onSignOut}>
@@ -308,6 +223,13 @@ export function SettingsDialog({
           </Button>
         </div>
       </DialogContent>
+      {cropping && (
+        <AvatarCrop
+          file={cropping}
+          onCancel={() => setCropping(null)}
+          onDone={(picture) => void savePhoto(picture)}
+        />
+      )}
     </Dialog>
   )
 }
