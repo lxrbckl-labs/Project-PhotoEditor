@@ -14,6 +14,14 @@ import { DatabaseSync } from "node:sqlite"
  * original match any of those, in any folder or none, is refused.
  */
 
+/** SQLite's quick integrity check: "ok", or what is wrong. */
+export function quickCheck(db: DatabaseSync): string {
+  const rows = db.prepare("PRAGMA quick_check").all() as {
+    quick_check: string
+  }[]
+  return rows.map((row) => row.quick_check).join("; ") || "no answer"
+}
+
 /** SHA-256 of some bytes, as hex. */
 export function sha256(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex")
@@ -148,9 +156,29 @@ export class Library {
   constructor(path: string) {
     if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true })
     this.db = new DatabaseSync(path)
+    // Refuse to work on a damaged file: restoring a backup is the way out,
+    // and writing more into it would only bury the damage.
+    const check = quickCheck(this.db)
+    if (check !== "ok") {
+      this.db.close()
+      throw new Error(
+        `The library at ${path} is damaged (${check}). Restore it from a backup; see "The library" in CLAUDE.md.`
+      )
+    }
+    // WAL with full sync: a save that was answered is on disk, even if the
+    // machine loses power the next moment.
     this.db.exec(`
+      PRAGMA busy_timeout = 5000;
       PRAGMA journal_mode = WAL;
+      PRAGMA synchronous = FULL;
       PRAGMA foreign_keys = ON;
+    `)
+    // Before changing the shape of an existing library, keep a copy of it.
+    if (path !== ":memory:" && this.needsUpgrade())
+      this.backupTo(
+        join(dirname(path), `photoeditor-before-upgrade-${Date.now()}.db`)
+      )
+    this.db.exec(`
       CREATE TABLE IF NOT EXISTS folders (
         id INTEGER PRIMARY KEY,
         name TEXT NOT NULL,
@@ -164,7 +192,36 @@ export class Library {
     const columns = this.db.prepare("PRAGMA table_info(folders)").all() as {
       name: string
     }[]
-    if (!columns.some((column) => column.name === "position")) {
+    this.db.exec("BEGIN")
+    try {
+      this.upgradeFolders(columns.map((column) => column.name))
+      this.db.exec("COMMIT")
+    } catch (error) {
+      this.db.exec("ROLLBACK")
+      throw error
+    }
+  }
+
+  /** True when this library is older than the code and will be upgraded. */
+  private needsUpgrade(): boolean {
+    const names = (table: string) =>
+      (
+        this.db.prepare(`PRAGMA table_info(${table})`).all() as {
+          name: string
+        }[]
+      ).map((column) => column.name)
+    const folders = names("folders")
+    const photos = names("photos")
+    return (
+      (folders.length > 0 &&
+        (!folders.includes("position") || !folders.includes("color"))) ||
+      (photos.length > 0 && !photos.includes("hash"))
+    )
+  }
+
+  /** Add the folder columns that came after the first version. */
+  private upgradeFolders(columns: string[]) {
+    if (!columns.includes("position")) {
       this.db.exec(`
         ALTER TABLE folders ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
         UPDATE folders SET position = id;
@@ -172,7 +229,7 @@ export class Library {
     }
     // Each folder has a colour. Folders made before that get the palette
     // in turn, so they do not all look the same.
-    if (!columns.some((column) => column.name === "color")) {
+    if (!columns.includes("color")) {
       this.db.exec(
         "ALTER TABLE folders ADD COLUMN color TEXT NOT NULL DEFAULT 'periwinkle'"
       )
@@ -229,7 +286,21 @@ export class Library {
   }
 
   close() {
+    this.checkpoint()
     this.db.close()
+  }
+
+  /**
+   * Fold the write-ahead log into the main file, so the main file alone is
+   * the whole library (for anyone copying it by hand). Saves are already
+   * safe without this; it runs after each backup and on close.
+   */
+  checkpoint() {
+    try {
+      this.db.exec("PRAGMA wal_checkpoint(TRUNCATE)")
+    } catch {
+      // Busy with a reader: the next one will do it.
+    }
   }
 
   folders(): Folder[] {
@@ -418,14 +489,20 @@ export class Library {
 
   /**
    * Write a consistent copy of the whole library to `path`, replacing any
-   * copy already there. The copy is written beside it first and then moved
-   * into place, so a crash never leaves a half written backup.
+   * copy already there. The copy is written beside it, checked, and only
+   * then moved into place, so a crash or a bad copy never replaces a good
+   * backup.
    */
   backupTo(path: string) {
     mkdirSync(dirname(path), { recursive: true })
     const temp = join(dirname(path), `.${Date.now()}.tmp.db`)
     try {
       this.db.prepare("VACUUM INTO ?").run(temp)
+      const copy = new DatabaseSync(temp, { readOnly: true })
+      const check = quickCheck(copy)
+      copy.close()
+      if (check !== "ok")
+        throw new Error(`The backup copy failed its check: ${check}`)
       renameSync(temp, path)
     } finally {
       rmSync(temp, { force: true })

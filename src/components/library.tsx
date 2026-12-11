@@ -2,14 +2,14 @@ import * as React from "react"
 import {
   ArrowLeftIcon,
   FolderPlusIcon,
-  ImageUpIcon,
-  PencilIcon,
+  PlusIcon,
   Trash2Icon,
 } from "lucide-react"
 import { toast } from "sonner"
 
 import { FolderIcon, FolderRow } from "@/components/folder-row"
 import { ImagesRow } from "@/components/images-row"
+import { InlineName } from "@/components/inline-name"
 import { PhotoDialog } from "@/components/photo-dialog"
 import type { Prompt } from "@/components/prompt-dialog"
 import {
@@ -89,20 +89,14 @@ export function Library({
       },
     })
 
-  const rename = (folder: Folder) =>
-    onPrompt({
-      title: "Rename folder",
-      initial: folder.name,
-      confirm: "Rename",
-      onConfirm: async (name) => {
-        try {
-          await renameFolder(folder.id, name)
-          onChanged()
-        } catch (error) {
-          fail(error)
-        }
-      },
-    })
+  const rename = async (folder: Folder, name: string) => {
+    try {
+      await renameFolder(folder.id, name)
+      onChanged()
+    } catch (error) {
+      fail(error)
+    }
+  }
 
   const remove = (folder: Folder) =>
     onPrompt({
@@ -142,11 +136,7 @@ export function Library({
             </div>
             {photos === null ? (
               <p className="text-sm text-muted-foreground">Loading…</p>
-            ) : photos.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                Nothing saved yet. Edit a picture and press Save.
-              </p>
-            ) : (
+            ) : photos.length === 0 ? null : (
               <ImagesRow
                 photos={photos}
                 folders={folders ?? []}
@@ -163,7 +153,7 @@ export function Library({
             <FolderView
               folder={open}
               onBack={() => setOpenId(null)}
-              onRename={() => rename(open)}
+              onRename={(name) => rename(open, name)}
               onDelete={() => remove(open)}
               onChanged={onChanged}
               onSelect={(photo) => setShownId(photo.id)}
@@ -225,7 +215,8 @@ function FolderView({
 }: {
   folder: Folder
   onBack: () => void
-  onRename: () => void
+  /** Save a new name, typed in place. */
+  onRename: (name: string) => void
   onDelete: () => void
   onChanged: () => void
   /** Show one of its photos large. */
@@ -233,6 +224,7 @@ function FolderView({
 }) {
   const [photos, setPhotos] = React.useState<Photo[] | null>(null)
   const [uploading, setUploading] = React.useState(0)
+  const [dropping, setDropping] = React.useState(false)
   const inputRef = React.useRef<HTMLInputElement>(null)
 
   const reload = React.useCallback(() => {
@@ -318,15 +310,15 @@ function FolderView({
             color={folder.color}
             className="-mx-[36px] -my-[28.5px] shrink-0 scale-[0.25]"
           />
-          <h2
-            className="max-w-48 truncate text-sm font-medium"
-            data-testid="folder-name"
-          >
-            {folder.name}
+          <h2 className="flex min-w-0">
+            <InlineName
+              value={folder.name}
+              label="Folder name"
+              onSave={onRename}
+              className="max-w-48 text-sm font-medium"
+              data-testid="folder-name"
+            />
           </h2>
-          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-            {folder.count}
-          </span>
         </div>
         <ActionDivider />
         <div
@@ -357,13 +349,11 @@ function FolderView({
         </div>
         <ActionSpacer />
         <ActionDivider />
-        <ActionButton
-          icon={<ImageUpIcon />}
-          label={uploading > 0 ? `Adding ${uploading}…` : "Add photos"}
-          disabled={uploading > 0}
-          onClick={() => inputRef.current?.click()}
-        />
-        <ActionButton icon={<PencilIcon />} label="Rename" onClick={onRename} />
+        {uploading > 0 && (
+          <span className="px-2 text-xs whitespace-nowrap text-muted-foreground">
+            Adding {uploading}…
+          </span>
+        )}
         <ActionButton
           icon={<Trash2Icon />}
           label="Delete"
@@ -372,46 +362,81 @@ function FolderView({
         />
       </ActionBar>
 
-      {photos === null ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
-      ) : photos.length === 0 ? (
-        <button
-          type="button"
-          onClick={() => inputRef.current?.click()}
-          className="flex min-h-32 w-full flex-1 items-center justify-center rounded-xl px-6 text-sm text-muted-foreground hover:bg-muted/40"
-        >
-          Empty. Save edited photos here from the editor.
-        </button>
-      ) : (
-        <div
-          className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
-          data-testid="photos"
-        >
-          {photos.map((photo) => (
+      {/* The body adds photos: tap it (or the + tile), or drop files on it. */}
+      <div
+        className={cn(
+          "flex flex-1 flex-col rounded-xl transition-colors",
+          dropping && "bg-input/30 ring-1 ring-ring"
+        )}
+        onDragOver={(event) => {
+          if (!event.dataTransfer.types.includes("Files")) return
+          event.preventDefault()
+          event.stopPropagation()
+          setDropping(true)
+        }}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node))
+            setDropping(false)
+        }}
+        onDrop={(event) => {
+          if (!event.dataTransfer.types.includes("Files")) return
+          // Dropped here, the files go into this folder, not the editor.
+          event.preventDefault()
+          event.stopPropagation()
+          setDropping(false)
+          void upload([...event.dataTransfer.files])
+        }}
+      >
+        {photos === null ? (
+          <p className="text-sm text-muted-foreground">Loading…</p>
+        ) : photos.length === 0 ? (
+          <button
+            type="button"
+            onClick={() => inputRef.current?.click()}
+            className="flex min-h-32 w-full flex-1 items-center justify-center rounded-xl px-6 text-sm text-muted-foreground hover:bg-muted/40"
+          >
+            Empty. Save edited photos here from the editor, or drop them here.
+          </button>
+        ) : (
+          <div
+            className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
+            data-testid="photos"
+          >
+            {photos.map((photo) => (
+              <button
+                key={photo.id}
+                type="button"
+                onClick={() => onSelect(photo)}
+                className="group overflow-hidden rounded-xl border border-input bg-input/20 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <div className="aspect-square overflow-hidden bg-muted">
+                  <img
+                    src={thumbUrl(photo.id)}
+                    alt=""
+                    loading="lazy"
+                    className="size-full object-cover transition-transform duration-300 group-hover:scale-105 motion-reduce:transition-none"
+                  />
+                </div>
+                <div className="px-3 py-2">
+                  <p className="truncate text-xs font-medium">{photo.name}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {formatBytes(photo.bytes)}
+                  </p>
+                </div>
+              </button>
+            ))}
             <button
-              key={photo.id}
               type="button"
-              onClick={() => onSelect(photo)}
-              className="group overflow-hidden rounded-xl border border-input bg-input/20 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => inputRef.current?.click()}
+              aria-label="Add photos to this folder"
+              title="Add photos edited here"
+              className="flex aspect-square items-center justify-center rounded-xl border border-dashed border-input text-muted-foreground transition-colors outline-none hover:bg-input/30 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <div className="aspect-square overflow-hidden bg-muted">
-                <img
-                  src={thumbUrl(photo.id)}
-                  alt=""
-                  loading="lazy"
-                  className="size-full object-cover transition-transform duration-300 group-hover:scale-105 motion-reduce:transition-none"
-                />
-              </div>
-              <div className="px-3 py-2">
-                <p className="truncate text-xs font-medium">{photo.name}</p>
-                <p className="text-xs text-muted-foreground">
-                  {formatBytes(photo.bytes)}
-                </p>
-              </div>
+              <PlusIcon className="size-6" />
             </button>
-          ))}
-        </div>
-      )}
+          </div>
+        )}
+      </div>
 
       <input
         ref={inputRef}

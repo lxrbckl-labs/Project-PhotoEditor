@@ -5,12 +5,14 @@ import tailwindcss from "@tailwindcss/vite"
 import react from "@vitejs/plugin-react"
 import { defineConfig, type Plugin } from "vite"
 
-import { backupScheduler, handleApi } from "./server/api.ts"
+import { handleApi } from "./server/api.ts"
+import { backupScheduler } from "./server/backup.ts"
 import { Library } from "./server/library.ts"
 
 /**
  * Dev only: the photo library API at /api, kept in ./data/photoeditor.db
- * (or $DATA_DIR). The production server mounts the same handler.
+ * (or $DATA_DIR) and backed up into ./backup (or $BACKUP_DIRS). The
+ * production server mounts the same handler.
  */
 function libraryApi(): Plugin {
   return {
@@ -20,12 +22,12 @@ function libraryApi(): Plugin {
       const dataDir =
         process.env.DATA_DIR ?? resolve(import.meta.dirname, "data")
       const library = new Library(join(dataDir, "photoeditor.db"))
+      // Backups are on in dev too: ./backup unless BACKUP_DIRS says otherwise.
       const backup = backupScheduler(
         library,
-        (process.env.BACKUP_DIRS ?? "")
+        (process.env.BACKUP_DIRS ?? resolve(import.meta.dirname, "backup"))
           .split(":")
           .filter(Boolean)
-          .map((dir) => join(dir, "photoeditor.db"))
       )
       server.httpServer?.on("close", () => {
         backup.flush()

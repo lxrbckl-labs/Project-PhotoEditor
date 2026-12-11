@@ -445,22 +445,22 @@ describe("handleApi", () => {
 })
 
 describe("backupScheduler", () => {
-  it("copies on flush only when a change is pending", async () => {
-    const { backupScheduler } = await import("./api.ts")
-    const { existsSync } = await import("node:fs")
+  it("backs up on flush only when a change is pending", async () => {
+    const { backupScheduler, LATEST, SNAPSHOTS } = await import("./backup.ts")
+    const { existsSync, readdirSync } = await import("node:fs")
     const dir = mkdtempSync(join(tmpdir(), "photoeditor-"))
     const library = new Library(":memory:")
     try {
-      const targets = [
-        join(dir, "a", "photoeditor.db"),
-        join(dir, "b", "photoeditor.db"),
-      ]
-      const backup = backupScheduler(library, targets, 60_000)
+      const dirs = [join(dir, "a"), join(dir, "b")]
+      const backup = backupScheduler(library, dirs, 60_000)
       backup.flush()
-      expect(existsSync(targets[0])).toBe(false)
+      expect(existsSync(join(dirs[0], LATEST))).toBe(false)
       backup.schedule()
       backup.flush()
-      expect(targets.every((target) => existsSync(target))).toBe(true)
+      for (const each of dirs) {
+        expect(existsSync(join(each, LATEST))).toBe(true)
+        expect(readdirSync(join(each, SNAPSHOTS))).toHaveLength(1)
+      }
     } finally {
       library.close()
       rmSync(dir, { recursive: true, force: true })

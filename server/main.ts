@@ -2,7 +2,8 @@ import { readFile, stat } from "node:fs/promises"
 import { createServer } from "node:http"
 import { extname, join, normalize, resolve, sep } from "node:path"
 
-import { backupScheduler, handleApi } from "./api.ts"
+import { handleApi } from "./api.ts"
+import { backupScheduler } from "./backup.ts"
 import { Library } from "./library.ts"
 
 /**
@@ -10,8 +11,9 @@ import { Library } from "./library.ts"
  *
  *   PORT         port to listen on (default 8080)
  *   DATA_DIR     where photoeditor.db lives (default /data)
- *   BACKUP_DIRS  colon separated folders that each get a copy of the
- *                library a short while after every change
+ *   BACKUP_DIRS  colon separated folders that each get the latest copy of
+ *                the library a short while after every change, plus
+ *                hourly restore points (server/backup.ts)
  *   DIST_DIR     the built site (default ./dist)
  */
 
@@ -24,10 +26,7 @@ const backupDirs = (process.env.BACKUP_DIRS ?? "")
   .filter(Boolean)
 
 const library = new Library(join(dataDir, "photoeditor.db"))
-const backup = backupScheduler(
-  library,
-  backupDirs.map((dir) => join(dir, "photoeditor.db"))
-)
+const backup = backupScheduler(library, backupDirs)
 // Copy whatever is there on start, so a fresh backup folder fills at once.
 backup.schedule()
 

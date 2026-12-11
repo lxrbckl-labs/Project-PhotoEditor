@@ -93,30 +93,51 @@ the org secrets via `secrets: inherit`.
 The app has no login and stores nothing server side, so it needs no secrets,
 volumes or rate limits.
 
-## The library (folders)
+## The library (Images and folders)
 
-Added 2026-12-11. Folders of saved photos for upcoming posts, shown on the
-home screen and under "Folders" in the header while editing; the editor's
-"Save to folder" renders the photo (or the whole batch) and stores it.
+Added 2026-12-11. The home screen shows **Images** (every saved picture,
+newest first) above **Folders** (drag to order, tap a folder to open it,
+everything about a folder is managed inside it). The editor's **Save** puts
+a picture in Images; its dropdown picks a folder or makes one.
 
 - `server/library.ts` is the store: one SQLite file (`node:sqlite`, no
   packages) holding folders and photos, each photo's bytes and a 400 px
-  thumbnail as blobs. `server/api.ts` is the `/api` routes (listed at its
-  top); `server/main.ts` is the production server (static `dist/` plus
-  `/api`). Node runs these `.ts` files directly, so keep them to erasable
-  syntax (no enums, no parameter properties) with `.ts` import paths.
+  thumbnail as blobs. A photo's folder may be null (only in Images);
+  deleting a folder sends its photos back to Images. `server/api.ts` is the
+  `/api` routes (listed at its top); `server/main.ts` is the production
+  server (static `dist/` plus `/api`). Node runs these `.ts` files directly,
+  so keep them to erasable syntax with `.ts` import paths.
+- **Only our own edits, each once.** Every picture exported with a look
+  carries Photo Editor's mark (`shared/marker.ts`: a JPEG comment or PNG
+  `tEXt` chunk with JSON). The API refuses unmarked pictures (422) and any
+  picture already saved, by the SHA-256 of its bytes or of its original
+  (409). The editor refuses to open a marked picture, one already saved, or
+  one already open. The mark keeps raw photos out; it is not tamper proof
+  (the browser does the edit), and sites like Instagram strip it.
 - The dev server mounts the same API (`libraryApi` in `vite.config.ts`) with
-  the library in `./data/photoeditor.db` (gitignored). The dev server also
-  listens on the LAN, so the API is reachable from the LAN in dev.
-- Backups: after 30 s without changes the server writes a full copy
-  (`VACUUM INTO`, then rename) to every folder in `BACKUP_DIRS`, and once
-  more on shutdown. In compose, `PHOTOEDITOR_DATA` and `PHOTOEDITOR_BACKUP`
-  are the two host folders; on the mini, put one on each NVMe.
+  the library in `./data/photoeditor.db` and backups in `./backup` (both
+  gitignored). It listens on the LAN, so the API is reachable from the LAN.
 - **No login.** Anyone who can reach the server can read and delete the
   library. Do not publish this to photoeditor.lxrbckl.com before access is
   locked down (Caddy basic auth or similar), on Alex's word.
-- With no server (`vite preview` of a static build) the folder screens say
-  folders are unavailable and the editor hides "Save to folder".
+
+### Crash safety and restoring
+
+- The library runs in WAL mode with `synchronous = FULL`: a save the app
+  confirmed is on disk. On start it runs `PRAGMA quick_check` and refuses to
+  open a damaged file (restore instead of writing into it). Before upgrading
+  an older library it writes `photoeditor-before-upgrade-<ms>.db` beside it.
+- Backups (`server/backup.ts`), into each folder in `BACKUP_DIRS`, 30 s after
+  the last change and on shutdown: `photoeditor.db` is the latest copy;
+  `snapshots/photoeditor-<UTC time>.db` are restore points, at most one an
+  hour, all kept for two days, then the last of each day for a month. Every
+  copy is made with `VACUUM INTO` and checked before it replaces anything.
+  In compose, `PHOTOEDITOR_DATA` and `PHOTOEDITOR_BACKUP` are the two host
+  folders; on the mini, put one on each NVMe.
+- **To restore:** stop the server (dev: stop `pnpm dev`; mini: `docker
+  compose stop`), move `photoeditor.db`, `photoeditor.db-wal` and
+  `photoeditor.db-shm` out of the data folder (keep them until the restore
+  is confirmed), copy the chosen backup in as `photoeditor.db`, start again.
 
 ## How the look works
 

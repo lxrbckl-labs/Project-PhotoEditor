@@ -2,11 +2,11 @@ import {
   DownloadIcon,
   FolderInputIcon,
   ImagesIcon,
-  PencilIcon,
   Trash2Icon,
 } from "lucide-react"
 import { toast } from "sonner"
 
+import { InlineName } from "@/components/inline-name"
 import type { Prompt } from "@/components/prompt-dialog"
 import {
   ActionBar,
@@ -84,21 +84,15 @@ export function PhotoDialog({
     }
   }
 
-  const rename = () =>
-    photo &&
-    onPrompt({
-      title: "Rename photo",
-      initial: photo.name,
-      confirm: "Rename",
-      onConfirm: async (name) => {
-        try {
-          await updatePhoto(photo.id, { name })
-          onChanged()
-        } catch (error) {
-          fail(error)
-        }
-      },
-    })
+  const rename = async (name: string) => {
+    if (!photo) return
+    try {
+      await updatePhoto(photo.id, { name })
+      onChanged()
+    } catch (error) {
+      fail(error)
+    }
+  }
 
   const remove = () =>
     photo &&
@@ -137,9 +131,12 @@ export function PhotoDialog({
             </div>
             <ActionBar label={`Actions for ${photo.name}`}>
               <div className="flex min-w-0 shrink flex-col px-1.5 leading-tight">
-                <span className="truncate text-sm font-medium">
-                  {photo.name}
-                </span>
+                <InlineName
+                  value={photo.name}
+                  label="Photo name"
+                  onSave={rename}
+                  className="-ml-1.5 text-sm font-medium"
+                />
                 <span className="text-[11px] text-muted-foreground tabular-nums">
                   {formatBytes(photo.bytes)} · {folder ? folder.name : "Images"}
                 </span>
@@ -183,11 +180,6 @@ export function PhotoDialog({
                 icon={<DownloadIcon />}
                 label="Download"
                 onClick={() => void save()}
-              />
-              <ActionButton
-                icon={<PencilIcon />}
-                label="Rename"
-                onClick={rename}
               />
               <ActionButton
                 icon={<Trash2Icon />}
