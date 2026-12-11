@@ -11,10 +11,13 @@ no server side, only static files.
 - **Crop** freely, or lock the shape to 1:1, 4:5 or 16:9.
 - **Night glow** is on by default. Every photo gets its own random variation,
   and **Shuffle** rolls another one.
-- **Download PNG** saves the current crop at full resolution.
+- **Download** saves the current crop at full resolution.
+- **Quality** sets how big the saved file is. 100% is a lossless PNG; lower
+  saves a JPEG at that quality, smaller the further down you go. The size the
+  file will be shows next to the slider, and the setting is remembered.
 - **Apply to all** makes the crop shape, the Night glow switch and Shuffle act
   on every photo at once. Each photo still gets its own random roll.
-- **Download all** saves every photo as a PNG inside one zip file.
+- **Download all** saves every photo, at the same Quality, inside one zip file.
 
 ## The night glow look
 
@@ -36,7 +39,8 @@ ranges there to change how far a shuffle can stray.
 | Path | What it is |
 | --- | --- |
 | `src/lib/look.ts` | The look's values, their ranges, and the random roll |
-| `src/lib/renderer.ts` | WebGL 2 renderer: shaders, preview and PNG export |
+| `src/lib/renderer.ts` | WebGL 2 renderer: shaders, preview and PNG/JPEG export |
+| `src/lib/format.ts` | The Quality slider: PNG at 100%, JPEG below |
 | `src/lib/crop.ts` | Crop maths in image pixels (no DOM) |
 | `src/lib/image.ts` | Decoding a photo and downloading the result |
 | `src/lib/items.ts` | The batch: one entry per photo, and export of all of them |

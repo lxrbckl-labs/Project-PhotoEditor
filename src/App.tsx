@@ -5,8 +5,21 @@ import { Dropzone } from "@/components/dropzone"
 import { Editor, type Patch } from "@/components/editor"
 import { Filmstrip } from "@/components/filmstrip"
 import { Toaster } from "@/components/ui/sonner"
+import { clampQuality, formatFor } from "@/lib/format"
 import { download, loadImage } from "@/lib/image"
 import { createItem, exportAll, type Item } from "@/lib/items"
+
+const QUALITY_KEY = "nightglow.quality"
+
+/** The Quality slider as last left, or lossless the first time. */
+function storedQuality(): number {
+  try {
+    const saved = window.localStorage.getItem(QUALITY_KEY)
+    return saved === null ? 100 : clampQuality(Number(saved))
+  } catch {
+    return 100
+  }
+}
 
 export function App() {
   const [items, setItems] = React.useState<Item[]>([])
@@ -20,6 +33,16 @@ export function App() {
   const [dragging, setDragging] = React.useState(false)
   const [applyAll, setApplyAll] = React.useState(false)
   const [savingAll, setSavingAll] = React.useState<number | null>(null)
+  const [quality, setQuality] = React.useState(storedQuality)
+
+  // Remember the Quality slider between visits.
+  React.useEffect(() => {
+    try {
+      window.localStorage.setItem(QUALITY_KEY, String(quality))
+    } catch {
+      // Private browsing can refuse storage. The slider still works.
+    }
+  }, [quality])
   const inputRef = React.useRef<HTMLInputElement>(null)
 
   const selected = items.find((item) => item.id === selectedId) ?? null
@@ -55,7 +78,10 @@ export function App() {
       setItems((list) =>
         list.map((item) =>
           all || item.id === selectedId
-            ? { ...item, ...(typeof change === "function" ? change(item) : change) }
+            ? {
+                ...item,
+                ...(typeof change === "function" ? change(item) : change),
+              }
             : item
         )
       )
@@ -78,7 +104,10 @@ export function App() {
     if (savingAll !== null) return
     setSavingAll(0)
     try {
-      await download(await exportAll(items, setSavingAll), "nightglow.zip")
+      await download(
+        await exportAll(items, formatFor(quality), setSavingAll),
+        "nightglow.zip"
+      )
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))
     } finally {
@@ -165,6 +194,8 @@ export function App() {
             applyAll={applyAll}
             onApplyAll={setApplyAll}
             onPatch={patch}
+            quality={quality}
+            onQuality={setQuality}
             savingAll={savingAll}
             onSaveAll={saveAll}
           />

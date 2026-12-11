@@ -1,5 +1,6 @@
 import type { Rect } from "./crop"
 import type { Look } from "./look"
+import type { Format } from "./format"
 
 /**
  * WebGL renderer for the night glow look.
@@ -284,8 +285,13 @@ export class Renderer {
     this.drawComposite(look, enabled, FULL, true, this.canvas.width)
   }
 
-  /** Render a crop (in image pixels) at full resolution and encode a PNG. */
-  async exportPng(look: Look, enabled: boolean, crop: Rect): Promise<Blob> {
+  /** Render a crop (in image pixels) at full resolution and encode it. */
+  async exportImage(
+    look: Look,
+    enabled: boolean,
+    crop: Rect,
+    format: Format
+  ): Promise<Blob> {
     if (!this.source) throw new Error("No photo loaded.")
     const gl = this.gl
     if (enabled) this.glow(look)
@@ -320,8 +326,11 @@ export class Renderer {
     return new Promise((resolve, reject) => {
       flat.toBlob(
         (blob) =>
-          blob ? resolve(blob) : reject(new Error("PNG encoding failed.")),
-        "image/png"
+          blob
+            ? resolve(blob)
+            : reject(new Error(`${format.label} encoding failed.`)),
+        format.type,
+        format.quality
       )
     })
   }

@@ -5,9 +5,11 @@ import { toast } from "sonner"
 import { CropOverlay } from "@/components/crop-overlay"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
+import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { fitRatio, toPixels, type Size } from "@/lib/crop"
+import { formatBytes, formatFor, MAX_QUALITY, MIN_QUALITY } from "@/lib/format"
 import { download } from "@/lib/image"
 import { exportName, RATIOS, type Item } from "@/lib/items"
 import { randomLook } from "@/lib/look"
@@ -27,6 +29,9 @@ type EditorProps = {
   onApplyAll: (value: boolean) => void
   /** Change this photo, or every photo when `all` is true. */
   onPatch: (patch: Patch, all: boolean) => void
+  /** Quality slider in percent: 100 saves a lossless PNG, lower a JPEG. */
+  quality: number
+  onQuality: (value: number) => void
   /** Progress of a running "download all", or null when idle. */
   savingAll: number | null
   onSaveAll: () => void
@@ -48,6 +53,8 @@ export function Editor({
   applyAll,
   onApplyAll,
   onPatch,
+  quality,
+  onQuality,
   savingAll,
   onSaveAll,
 }: EditorProps) {
@@ -59,8 +66,26 @@ export function Editor({
   const [exporting, setExporting] = React.useState(false)
 
   const { look, enabled, crop } = item
-  const ratio = RATIOS.find((entry) => entry.key === item.ratioKey)?.ratio ?? null
-  const pixels = toPixels(crop, image)
+  const ratio =
+    RATIOS.find((entry) => entry.key === item.ratioKey)?.ratio ?? null
+  const pixels = React.useMemo(() => toPixels(crop, image), [crop, image])
+  const format = formatFor(quality)
+  /** Size of the last background encode, with what it was encoded from. */
+  const [encoded, setEncoded] = React.useState<{
+    look: typeof look
+    enabled: boolean
+    pixels: typeof pixels
+    quality: number
+    size: number
+  } | null>(null)
+  const estimate =
+    encoded &&
+    encoded.look === look &&
+    encoded.enabled === enabled &&
+    encoded.pixels === pixels &&
+    encoded.quality === quality
+      ? encoded.size
+      : null
   const many = count > 1
 
   // Keep the displayed photo as large as the stage allows.
@@ -118,6 +143,35 @@ export function Editor({
     renderer.render(look, enabled)
   }, [bitmap, image, box, look, enabled])
 
+  // Encode the current crop in the background to show how big the file will
+  // be. Waits for the slider and crop to settle first.
+  React.useEffect(() => {
+    if (!bitmap) return
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      const renderer = rendererRef.current
+      if (!renderer || cancelled) return
+      try {
+        const blob = await renderer.exportImage(
+          look,
+          enabled,
+          pixels,
+          formatFor(quality)
+        )
+        renderer.render(look, enabled)
+        if (!cancelled) {
+          setEncoded({ look, enabled, pixels, quality, size: blob.size })
+        }
+      } catch {
+        // Only an estimate. Saving reports its own errors.
+      }
+    }, 500)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [bitmap, look, enabled, pixels, quality])
+
   const chooseRatio = (key: string) => {
     if (!key) return
     const next = RATIOS.find((entry) => entry.key === key)?.ratio ?? null
@@ -135,8 +189,8 @@ export function Editor({
     if (!renderer || exporting) return
     setExporting(true)
     try {
-      const blob = await renderer.exportPng(look, enabled, pixels)
-      await download(blob, exportName(item))
+      const blob = await renderer.exportImage(look, enabled, pixels, format)
+      await download(blob, exportName(item, format))
       renderer.render(look, enabled)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))
@@ -223,6 +277,30 @@ export function Editor({
           </div>
         )}
 
+        <div className="flex items-center gap-3">
+          <Label htmlFor="quality" className="shrink-0">
+            Quality
+          </Label>
+          <Slider
+            id="quality"
+            className="w-28"
+            min={MIN_QUALITY}
+            max={MAX_QUALITY}
+            step={1}
+            value={[quality]}
+            onValueChange={([value]) => onQuality(value)}
+            aria-label="Quality"
+          />
+          <span
+            className="w-36 text-xs text-muted-foreground tabular-nums"
+            data-testid="quality"
+          >
+            {quality}% {format.label}
+            {format.label === "PNG" ? " · lossless" : ""}
+            {estimate === null ? "" : ` · ≈${formatBytes(estimate)}`}
+          </span>
+        </div>
+
         <div className="ml-auto flex items-center gap-3">
           <span
             className="text-xs text-muted-foreground tabular-nums"
@@ -237,7 +315,7 @@ export function Editor({
             onClick={save}
           >
             <DownloadIcon />
-            {exporting ? "Saving…" : "Download PNG"}
+            {exporting ? "Saving…" : `Download ${format.label}`}
           </Button>
           {many && (
             <Button size="sm" disabled={savingAll !== null} onClick={onSaveAll}>

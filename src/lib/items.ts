@@ -3,6 +3,7 @@ import { loadImage } from "./image"
 import { randomLook, type Look } from "./look"
 import { Renderer } from "./renderer"
 import { uniqueNames, zip } from "./zip"
+import type { Format } from "./format"
 
 /** The crop shapes on offer. A null ratio is a free crop. */
 export const RATIOS: { key: string; label: string; ratio: number | null }[] = [
@@ -71,22 +72,23 @@ export async function createItem(file: File): Promise<Item> {
 }
 
 /** The file name a photo is saved under. */
-export function exportName(item: Item): string {
+export function exportName(item: Item, format: Format): string {
   const stem = item.name.replace(/\.[^.]+$/, "") || "photo"
-  return `${stem}-nightglow.png`
+  return `${stem}-nightglow.${format.ext}`
 }
 
 /**
- * Render every item at full resolution and pack the PNGs into one zip.
+ * Render every item at full resolution in `format` and pack them into one zip.
  * Photos are decoded one at a time. `onProgress` gets the number finished.
  */
 export async function exportAll(
   items: Item[],
+  format: Format,
   onProgress: (done: number) => void
 ): Promise<Blob> {
   const renderer = new Renderer(document.createElement("canvas"))
   try {
-    const names = uniqueNames(items.map(exportName))
+    const names = uniqueNames(items.map((item) => exportName(item, format)))
     const entries = []
     for (const [index, item] of items.entries()) {
       const bitmap = await loadImage(item.file)
@@ -95,10 +97,11 @@ export async function exportAll(
       } finally {
         bitmap.close()
       }
-      const data = await renderer.exportPng(
+      const data = await renderer.exportImage(
         item.look,
         item.enabled,
-        toPixels(item.crop, item.size)
+        toPixels(item.crop, item.size),
+        format
       )
       entries.push({ name: names[index], data })
       onProgress(index + 1)
