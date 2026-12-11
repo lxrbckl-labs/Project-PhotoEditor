@@ -96,6 +96,17 @@ export class Library {
       );
       CREATE INDEX IF NOT EXISTS photos_folder ON photos(folder_id, id);
     `)
+    // Folders are ordered by hand (drag and drop). Libraries made before
+    // that keep their creation order.
+    const columns = this.db.prepare("PRAGMA table_info(folders)").all() as {
+      name: string
+    }[]
+    if (!columns.some((column) => column.name === "position")) {
+      this.db.exec(`
+        ALTER TABLE folders ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
+        UPDATE folders SET position = id;
+      `)
+    }
   }
 
   close() {
@@ -108,7 +119,7 @@ export class Library {
         `SELECT f.id, f.name, f.created_at AS createdAt,
                 COUNT(p.id) AS count, MAX(p.id) AS cover
          FROM folders f LEFT JOIN photos p ON p.folder_id = f.id
-         GROUP BY f.id ORDER BY f.name COLLATE NOCASE, f.id`
+         GROUP BY f.id ORDER BY f.position, f.id`
       )
       .all() as Folder[]
     return rows.map((row) => ({ ...row }))
@@ -120,7 +131,10 @@ export class Library {
 
   createFolder(name: string, now = Date.now()): Folder {
     const { lastInsertRowid } = this.db
-      .prepare("INSERT INTO folders (name, created_at) VALUES (?, ?)")
+      .prepare(
+        `INSERT INTO folders (name, created_at, position)
+         VALUES (?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM folders))`
+      )
       .run(name, now)
     return this.folder(Number(lastInsertRowid))!
   }
@@ -128,6 +142,32 @@ export class Library {
   renameFolder(id: number, name: string): Folder | null {
     this.db.prepare("UPDATE folders SET name = ? WHERE id = ?").run(name, id)
     return this.folder(id)
+  }
+
+  /**
+   * Put the folders in the order given. `ids` must name every folder exactly
+   * once; anything else is refused and nothing changes.
+   */
+  reorderFolders(ids: number[]): boolean {
+    const existing = this.folders().map((folder) => folder.id)
+    if (
+      ids.length !== existing.length ||
+      new Set(ids).size !== ids.length ||
+      !ids.every((id) => existing.includes(id))
+    )
+      return false
+    const update = this.db.prepare(
+      "UPDATE folders SET position = ? WHERE id = ?"
+    )
+    this.db.exec("BEGIN")
+    try {
+      ids.forEach((id, index) => update.run(index + 1, id))
+      this.db.exec("COMMIT")
+    } catch (error) {
+      this.db.exec("ROLLBACK")
+      throw error
+    }
+    return true
   }
 
   /** Delete a folder and every photo in it. False if there was no such folder. */

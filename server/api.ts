@@ -10,6 +10,7 @@ import { cleanName, type Library } from "./library.ts"
  *   POST   /api/folders          {name}      create a folder
  *   PATCH  /api/folders/:id      {name}      rename it
  *   DELETE /api/folders/:id                  delete it and its photos
+ *   PUT    /api/folders/order    {ids}       set the folders' order
  *   GET    /api/folders/:id/photos           list its photos, newest first
  *   POST   /api/folders/:id/photos           add a photo (multipart: file, thumb, name, edited)
  *   GET    /api/photos/:id/file              the photo itself
@@ -120,6 +121,17 @@ export async function handleApi(
         const body = await readJson(req)
         return changed(201, library.createFolder(name(body.name)))
       }
+    }
+
+    if (parts[0] === "folders" && parts[1] === "order" && parts.length === 2) {
+      if (method === "PUT") {
+        const body = await readJson(req)
+        const ids = Array.isArray(body.ids) ? body.ids.map(Number) : []
+        if (!library.reorderFolders(ids))
+          throw new HttpError(400, "The order must list every folder once.")
+        return changed(200, library.folders())
+      }
+      throw new HttpError(405, "Use PUT.")
     }
 
     if (parts[0] === "folders" && parts.length >= 2) {

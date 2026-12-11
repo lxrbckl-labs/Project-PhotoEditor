@@ -52,6 +52,9 @@ export const createFolder = (name: string) =>
   call<Folder>("/folders", json("POST", { name }))
 export const renameFolder = (id: number, name: string) =>
   call<Folder>(`/folders/${id}`, json("PATCH", { name }))
+/** Save the folders' order; `ids` lists every folder once. */
+export const reorderFolders = (ids: number[]) =>
+  call<Folder[]>("/folders/order", json("PUT", { ids }))
 export const deleteFolder = (id: number) =>
   call<void>(`/folders/${id}`, { method: "DELETE" })
 

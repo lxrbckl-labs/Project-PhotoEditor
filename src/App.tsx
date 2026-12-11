@@ -21,6 +21,7 @@ import {
 import {
   createFolder,
   listFolders,
+  reorderFolders,
   storePhoto,
   type Folder,
 } from "@/lib/library"
@@ -72,6 +73,28 @@ export function App() {
       })
   }, [])
   React.useEffect(refreshFolders, [refreshFolders])
+  // Pick up changes made in another tab or on another device.
+  React.useEffect(() => {
+    window.addEventListener("focus", refreshFolders)
+    return () => window.removeEventListener("focus", refreshFolders)
+  }, [refreshFolders])
+
+  /** Show the new order at once, then save it. */
+  const reorder = (ids: number[]) => {
+    setFolders((list) =>
+      list
+        ? ids
+            .map((id) => list.find((folder) => folder.id === id))
+            .filter((folder): folder is Folder => folder !== undefined)
+        : list
+    )
+    reorderFolders(ids)
+      .then(setFolders)
+      .catch((error: unknown) => {
+        toast.error(error instanceof Error ? error.message : String(error))
+        refreshFolders()
+      })
+  }
 
   // Remember the Quality slider between visits.
   React.useEffect(() => {
@@ -378,6 +401,7 @@ export function App() {
           onChanged={refreshFolders}
           onOpen={(photos) => void openStored(photos)}
           onPrompt={setPrompt}
+          onReorder={reorder}
         >
           {!selected && (
             <Dropzone active={dragging} busy={opening > 0} onPick={pick} />

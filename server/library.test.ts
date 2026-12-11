@@ -37,7 +37,7 @@ describe("Library", () => {
   it("creates, renames and lists folders with counts and covers", () => {
     const trip = library.createFolder("Trip")
     library.createFolder("archive")
-    expect(library.folders().map((f) => f.name)).toEqual(["archive", "Trip"])
+    expect(library.folders().map((f) => f.name)).toEqual(["Trip", "archive"])
     expect(trip).toMatchObject({ count: 0, cover: null })
 
     const first = library.addPhoto(trip.id, photo("one.png"))
@@ -51,6 +51,38 @@ describe("Library", () => {
       first.id,
     ])
     expect(library.renameFolder(trip.id, "Japan")?.name).toBe("Japan")
+  })
+
+  it("keeps folders in the order they are dragged into", () => {
+    const a = library.createFolder("b-first")
+    const b = library.createFolder("a-second")
+    const c = library.createFolder("third")
+    expect(library.folders().map((f) => f.id)).toEqual([a.id, b.id, c.id])
+    expect(library.reorderFolders([c.id, a.id, b.id])).toBe(true)
+    expect(library.folders().map((f) => f.id)).toEqual([c.id, a.id, b.id])
+    const d = library.createFolder("new")
+    expect(library.folders().at(-1)?.id).toBe(d.id)
+    // Refused: missing, repeated or unknown ids.
+    expect(library.reorderFolders([c.id, a.id])).toBe(false)
+    expect(library.reorderFolders([c.id, c.id, a.id, b.id])).toBe(false)
+    expect(library.reorderFolders([c.id, a.id, b.id, 99])).toBe(false)
+    expect(library.folders().map((f) => f.id)).toEqual([c.id, a.id, b.id, d.id])
+  })
+
+  it("orders folders made before ordering existed by creation", () => {
+    const dir = mkdtempSync(join(tmpdir(), "photoeditor-"))
+    try {
+      const path = join(dir, "old.db")
+      const old = new DatabaseSync(path)
+      old.exec(`CREATE TABLE folders (id INTEGER PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL);
+        INSERT INTO folders VALUES (1, 'z', 0), (2, 'a', 0);`)
+      old.close()
+      const migrated = new Library(path)
+      expect(migrated.folders().map((f) => f.name)).toEqual(["z", "a"])
+      migrated.close()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it("stores the photo and its thumbnail", () => {

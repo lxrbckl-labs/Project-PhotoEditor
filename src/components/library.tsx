@@ -2,7 +2,6 @@ import * as React from "react"
 import {
   ArrowLeftIcon,
   DownloadIcon,
-  FolderIcon,
   FolderPlusIcon,
   ImageUpIcon,
   MoreHorizontalIcon,
@@ -13,6 +12,7 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 
+import { FolderRow } from "@/components/folder-row"
 import type { Prompt } from "@/components/prompt-dialog"
 import { Button } from "@/components/ui/button"
 import {
@@ -51,6 +51,8 @@ type LibraryProps = {
   /** Open stored photos in the editor. Edited ones open with the glow off. */
   onOpen: (photos: { file: File; edited: boolean }[]) => void
   onPrompt: (prompt: Prompt) => void
+  /** Save a new order for the folders, after one is dragged. */
+  onReorder: (ids: number[]) => void
   /** Shown above the folders: the drop target on the home screen. */
   children?: React.ReactNode
 }
@@ -65,6 +67,7 @@ export function Library({
   onChanged,
   onOpen,
   onPrompt,
+  onReorder,
   children,
 }: LibraryProps) {
   const [openId, setOpenId] = React.useState<number | null>(null)
@@ -165,89 +168,19 @@ export function Library({
               ) : folders === null ? (
                 <p className="text-sm text-muted-foreground">Loading…</p>
               ) : folders.length === 0 ? null : (
-                <div
-                  className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
-                  data-testid="folders"
-                >
-                  {folders.map((folder) => (
-                    <FolderCard
-                      key={folder.id}
-                      folder={folder}
-                      onOpen={() => setOpenId(folder.id)}
-                      onRename={() => rename(folder)}
-                      onDelete={() => remove(folder)}
-                    />
-                  ))}
-                </div>
+                <FolderRow
+                  folders={folders}
+                  onOpen={(folder) => setOpenId(folder.id)}
+                  onRename={rename}
+                  onDelete={remove}
+                  onReorder={onReorder}
+                />
               )}
             </section>
           )}
         </div>
         {children}
       </div>
-    </div>
-  )
-}
-
-function FolderCard({
-  folder,
-  onOpen,
-  onRename,
-  onDelete,
-}: {
-  folder: Folder
-  onOpen: () => void
-  onRename: () => void
-  onDelete: () => void
-}) {
-  return (
-    <div className="group relative overflow-hidden rounded-xl border bg-card">
-      <button
-        type="button"
-        onClick={onOpen}
-        className="block w-full text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <div className="flex aspect-[4/3] items-center justify-center bg-muted">
-          {folder.cover === null ? (
-            <FolderIcon className="size-8 text-muted-foreground" />
-          ) : (
-            <img
-              src={thumbUrl(folder.cover)}
-              alt=""
-              loading="lazy"
-              className="size-full object-cover"
-            />
-          )}
-        </div>
-        <div className="px-3 py-2">
-          <p className="truncate text-sm font-medium">{folder.name}</p>
-          <p className="text-xs text-muted-foreground">
-            {folder.count} {folder.count === 1 ? "photo" : "photos"}
-          </p>
-        </div>
-      </button>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="secondary"
-            size="icon"
-            className="absolute top-2 right-2 size-7 opacity-80 data-[state=open]:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
-            aria-label={`More for ${folder.name}`}
-          >
-            <MoreHorizontalIcon />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={onRename}>
-            <PencilIcon />
-            Rename
-          </DropdownMenuItem>
-          <DropdownMenuItem variant="destructive" onSelect={onDelete}>
-            <Trash2Icon />
-            Delete
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
     </div>
   )
 }
