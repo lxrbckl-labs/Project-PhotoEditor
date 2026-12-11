@@ -142,17 +142,18 @@ export function Library({
             />
           ) : (
             <section className="flex flex-1 flex-col gap-4">
-              <div
-                className={
-                  folders?.length === 0
-                    ? "flex justify-center"
-                    : "flex justify-end"
-                }
-              >
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-medium">Folders</h2>
                 {available && (
-                  <Button variant="outline" size="sm" onClick={newFolder}>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    className="ml-auto size-8"
+                    onClick={newFolder}
+                    aria-label="New folder"
+                    title="New folder"
+                  >
                     <FolderPlusIcon />
-                    New folder
                   </Button>
                 )}
               </div>
