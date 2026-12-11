@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Host settings for docker compose (PHOTOEDITOR_PORT)
+.env

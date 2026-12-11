@@ -17,8 +17,14 @@ with more looks than the night glow.
   MacBook at `~/Documents/HiveDeck-Labs/Project-PhotoEditor`.
 - **Image:** `lxrbckl/project-photoeditor:main` on Docker Hub, built by the
   shared workflow (see Publish below). Built and smoke-tested locally
-  (read-only, no capabilities) on 2026-12-11; not yet published or deployed.
-- **Deploy target:** the Mac mini, behind Caddy, rolled by Watchtower.
+  (read-only, no capabilities) on 2026-12-11, first published the same night.
+- **Deployed 2026-12-11** on the Mac mini at **https://photoeditor.lxrbckl.com**:
+  clone in `~/lxrbckl-dev/Project-PhotoEditor` (on the mini, reached from away
+  over Tailscale as `alexarbuckle@100.97.149.14`), `.env` there sets
+  `PHOTOEDITOR_PORT=8095`, Caddy site block in `~/caddyfile` proxies to
+  `127.0.0.1:8095`. Watchtower (all containers, 300 s poll, cleanup on) rolls
+  it after each `publish` build. DNS is an A record at Bluehost to the home IP,
+  like the other `lxrbckl.com` subdomains.
 - **Safari on the MacBook could not finish any download on 2026-12-11**, from
   any site, not just this app (a plain 185-byte file from a local server
   stalled at "Zero KB, stopped" too). That is a Safari problem on that Mac,
