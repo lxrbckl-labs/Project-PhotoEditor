@@ -140,7 +140,7 @@ export function Library({
       <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-center gap-8 px-4 py-8 sm:px-6">
         <div
           data-testid="library-panel"
-          className="flex flex-col rounded-2xl border bg-background/50 p-4 backdrop-blur-md sm:p-5"
+          className="flex flex-col rounded-2xl border bg-background/50 p-4 backdrop-blur-[10px] sm:p-5"
         >
           {open ? (
             <FolderView
@@ -337,7 +337,7 @@ function FolderView({
             cover={null}
             count={0}
             color={folder.color}
-            className="-mx-[33px] -my-[26px] shrink-0 scale-[0.3]"
+            className="-mx-[36px] -my-[28.5px] shrink-0 scale-[0.25]"
           />
           <h2
             className="max-w-48 truncate text-sm font-medium"
@@ -365,9 +365,9 @@ function FolderView({
               title={FOLDER_COLORS[color].label}
               onClick={() => void recolor(color)}
               className={cn(
-                "size-4 rounded-full transition-transform outline-none hover:scale-125 focus-visible:ring-2 focus-visible:ring-ring",
+                "size-3.5 rounded-full transition-transform outline-none hover:scale-125 focus-visible:ring-2 focus-visible:ring-ring",
                 folder.color === color &&
-                  "ring-2 ring-foreground ring-offset-2 ring-offset-background"
+                  "ring-[1.5px] ring-foreground ring-offset-[1.5px] ring-offset-background"
               )}
               style={{
                 background: `linear-gradient(to bottom, ${FOLDER_COLORS[color].front[0]}, ${FOLDER_COLORS[color].front[1]})`,

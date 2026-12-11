@@ -29,7 +29,7 @@ export function ActionBar({
         <div
           role="toolbar"
           aria-label={label}
-          className="group/bar inline-flex min-w-full items-center gap-1 rounded-xl border border-input bg-input/30 p-1"
+          className="group/bar inline-flex h-8 min-w-full items-center gap-0.5 rounded-lg border border-input bg-input/30 p-0.5 backdrop-blur-[10px] backdrop-grayscale"
         >
           {children}
         </div>
@@ -40,7 +40,7 @@ export function ActionBar({
 
 /** A thin line between groups of actions. */
 export function ActionDivider() {
-  return <span aria-hidden className="mx-0.5 h-5 w-px shrink-0 bg-input" />
+  return <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-input" />
 }
 
 /** Pushes what follows to the bar's far end. */
@@ -87,7 +87,7 @@ export const ActionButton = React.forwardRef<
       aria-label={label}
       title={label}
       className={cn(
-        "inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-2 rounded-lg px-2 text-sm font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
+        "inline-flex h-6.5 min-w-6.5 shrink-0 items-center justify-center gap-1.5 rounded-md px-1.5 text-sm font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-3.5 [&_svg]:shrink-0",
         primary
           ? "bg-primary text-primary-foreground hover:bg-primary/90"
           : tone === "danger"
