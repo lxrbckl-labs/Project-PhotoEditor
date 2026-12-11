@@ -8,6 +8,7 @@ import {
   type Folder,
   type FolderColor,
 } from "@/lib/library"
+import { PersonAvatar } from "@/components/share-dialog"
 import { cn } from "@/lib/utils"
 
 type FolderRowProps = {
@@ -353,9 +354,26 @@ function FolderTile({
           held &&
             "scale-105 cursor-grabbing bg-muted/60 shadow-xl ring-1 ring-border transition-transform"
         )}
-        title={`${folder.name} — click to open, hold to move`}
+        title={`${folder.name}${folder.mine ? "" : ` · shared by ${folder.owner.displayName}`} — click to open, hold to move`}
       >
-        <FolderIcon previews={folder.previews} color={folder.color} />
+        <span className="relative">
+          <FolderIcon previews={folder.previews} color={folder.color} />
+          {/* Shared: the owner's photo on albums shared with you; the people
+              you shared with on yours. */}
+          {(!folder.mine || folder.members.length > 0) && (
+            <span className="absolute -right-1.5 -bottom-1 z-10 flex -space-x-1.5">
+              {(folder.mine ? folder.members.slice(0, 2) : [folder.owner]).map(
+                (person) => (
+                  <PersonAvatar
+                    key={person.id}
+                    person={person}
+                    className="size-5 ring-2 ring-background"
+                  />
+                )
+              )}
+            </span>
+          )}
+        </span>
         <span className="w-full truncate text-center text-xs font-medium">
           {folder.name}
         </span>

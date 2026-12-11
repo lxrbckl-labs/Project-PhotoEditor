@@ -25,10 +25,31 @@ export const FOLDER_COLORS = {
 
 export type FolderColor = keyof typeof FOLDER_COLORS
 
+/** Someone else, as the app may show them. */
+export type Person = {
+  id: number
+  username: string
+  displayName: string
+  /** Changes when their profile photo does, or null when there is none. */
+  avatar: number | null
+}
+
+/** A person's profile photo address, or null when they have none. */
+export const personAvatarUrl = (person: Person) =>
+  person.avatar === null
+    ? null
+    : `/api/people/${person.id}/avatar?v=${person.avatar}`
+
 export type Folder = {
   id: number
   name: string
   color: FolderColor
+  /** True when it is yours; false when someone shared it with you. */
+  mine: boolean
+  /** Whose album it is. */
+  owner: Person
+  /** Who else it is shared with. */
+  members: Person[]
   createdAt: number
   count: number
   /** Id of the newest photo, or null when the folder is empty. */
@@ -39,6 +60,8 @@ export type Folder = {
 
 export type Photo = {
   id: number
+  /** Who saved it. */
+  ownerId: number
   /** Its folder, or null while it is only in the Images queue. */
   folderId: number | null
   name: string
@@ -102,6 +125,17 @@ export const reorderFolders = (ids: number[]) =>
   call<Folder[]>("/folders/order", json("PUT", { ids }))
 export const setFolderColor = (id: number, color: FolderColor) =>
   call<Folder>(`/folders/${id}`, json("PATCH", { color }))
+/** People to share with: a username or name containing the text, never you. */
+export const searchPeople = (text: string) =>
+  call<Person[]>(`/people?q=${encodeURIComponent(text)}`)
+/** Share one of your albums with someone; returns everyone it is shared with. */
+export const shareFolder = (folderId: number, userId: number) =>
+  call<Person[]>(`/folders/${folderId}/members`, json("POST", { userId }))
+/** Take someone out of your album, or ("me") leave one shared with you. */
+export const unshareFolder = (folderId: number, userId: number | "me") =>
+  call<Person[]>(`/folders/${folderId}/members/${userId}`, {
+    method: "DELETE",
+  })
 export const deleteFolder = (id: number) =>
   call<void>(`/folders/${id}`, { method: "DELETE" })
 

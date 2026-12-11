@@ -429,7 +429,10 @@ export function App({ user, onUser, onSignOut }: AppProps) {
   const pick = () => inputRef.current?.click()
 
   // Top right is also where the editing pill sits; there the photo joins it.
-  const avatarInPill = user.settings.avatarPosition === "top-right"
+  // While a picture is being edited the profile photo is hidden: the
+  // editor's bar and strip own the screen's edges.
+  const editing = Boolean(selected) && view === "editor"
+  const avatarInPill = user.settings.avatarPosition === "top-right" && !editing
   const profileButton = (
     <button
       type="button"
@@ -480,7 +483,7 @@ export function App({ user, onUser, onSignOut }: AppProps) {
       )}
       {/* Your profile photo, where you put it (Settings): opens Settings.
           Top right it joins the editing pill instead of sitting on it. */}
-      {!avatarInPill && (
+      {!avatarInPill && !editing && (
         <div
           className={cn("absolute z-20", SPOT[user.settings.avatarPosition])}
         >

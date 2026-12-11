@@ -15,15 +15,31 @@ export type AddResult = {
  * Add pictures straight into a folder, or into Images when `folderId` is
  * null. Only pictures edited here are taken (they carry Photo Editor's
  * mark, like a download from the editor), and only ones not saved anywhere
- * yet; the server checks both again. `onEach` runs after every file.
+ * yet; the server checks both again.
+ *
+ * One notification stays up while it works ("Adding 3 of 10…") and turns
+ * into the summary when it is done.
  */
 export async function addOurPictures(
   files: File[],
   folderId: number | null,
-  onEach: () => void = () => {}
+  where: string
 ): Promise<AddResult> {
   const result: AddResult = { added: 0, foreign: 0, duplicates: 0 }
-  for (const file of files) {
+  const total = files.length
+  const progress = toast.loading(
+    total === 1
+      ? `Adding 1 picture to ${where}…`
+      : `Adding ${total} pictures to ${where}…`,
+    { duration: Infinity }
+  )
+  let failed = 0
+  for (const [index, file] of files.entries()) {
+    if (total > 1)
+      toast.loading(`Adding ${index + 1} of ${total} to ${where}…`, {
+        id: progress,
+        duration: Infinity,
+      })
     try {
       if (!readStamp(new Uint8Array(await file.arrayBuffer()))) {
         result.foreign++
@@ -33,30 +49,39 @@ export async function addOurPictures(
       result.added++
     } catch (error) {
       if (error instanceof DuplicateError) result.duplicates++
-      else toast.error(error instanceof Error ? error.message : String(error))
-    } finally {
-      onEach()
+      else failed++
     }
   }
+  reportAdded(result, where, failed, progress)
   return result
 }
 
-/** Tell what adding pictures did, one toast per kind of outcome. */
-export function reportAdded({ added, foreign, duplicates }: AddResult) {
+/** Turn the progress notification into what adding pictures did. */
+function reportAdded(
+  { added, foreign, duplicates }: AddResult,
+  where: string,
+  failed: number,
+  id: string | number
+) {
+  const notes = [
+    foreign > 0 &&
+      `${foreign} not edited in Photo Editor (only edited pictures can be added)`,
+    duplicates > 0 && `${duplicates} already saved (a picture is saved once)`,
+    failed > 0 && `${failed} could not be saved`,
+  ].filter(Boolean) as string[]
+  const options = {
+    id,
+    duration: notes.length > 0 ? 8000 : 4000,
+    description: notes.length > 0 ? notes.join(" · ") : undefined,
+  }
   if (added > 0)
-    toast.success(added === 1 ? "Added 1 photo" : `Added ${added} photos`)
-  if (foreign > 0)
-    toast.error(
-      foreign === 1
-        ? "Not added: only pictures edited in Photo Editor can be added. Edit it first."
-        : `${foreign} not added: only pictures edited in Photo Editor can be added.`
+    toast.success(
+      added === 1
+        ? `Added 1 picture to ${where}`
+        : `Added ${added} pictures to ${where}`,
+      options
     )
-  if (duplicates > 0)
-    toast.error(
-      duplicates === 1
-        ? "Already saved: a picture is saved only once."
-        : `${duplicates} were already saved: a picture is saved only once.`
-    )
+  else toast.error(`Nothing added to ${where}`, options)
 }
 
 /**

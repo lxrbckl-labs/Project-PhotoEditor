@@ -3,7 +3,9 @@ import {
   ArrowLeftIcon,
   FolderPlusIcon,
   ImagePlusIcon,
+  LogOutIcon,
   PlusIcon,
+  UsersIcon,
   Trash2Icon,
 } from "lucide-react"
 import { toast } from "sonner"
@@ -13,6 +15,7 @@ import { FolderIcon, FolderRow } from "@/components/folder-row"
 import { ImagesRow } from "@/components/images-row"
 import { InlineName } from "@/components/inline-name"
 import { PhotoDialog } from "@/components/photo-dialog"
+import { PersonAvatar, ShareDialog } from "@/components/share-dialog"
 import type { Prompt } from "@/components/prompt-dialog"
 import {
   ActionBar,
@@ -22,7 +25,7 @@ import {
 } from "@/components/ui/action-bar"
 import { Button } from "@/components/ui/button"
 import { formatBytes } from "@/lib/format"
-import { addOurPictures, dropHandlers, reportAdded } from "@/lib/upload"
+import { addOurPictures, dropHandlers } from "@/lib/upload"
 import { cn } from "@/lib/utils"
 import {
   createFolder,
@@ -31,6 +34,7 @@ import {
   setFolderColor,
   type FolderColor,
   listPhotos,
+  unshareFolder,
   renameFolder,
   thumbUrl,
   type Folder,
@@ -77,17 +81,13 @@ export function Library({
   const shown = photos?.find((photo) => photo.id === shownId) ?? null
   /** Images holds only pictures that are in no folder. */
   const loose = photos?.filter((photo) => photo.folderId === null) ?? null
-  const [adding, setAdding] = React.useState(0)
   const [dropping, setDropping] = React.useState(false)
   const imagesInput = React.useRef<HTMLInputElement>(null)
 
   /** Add pictures edited here straight into Images. */
   const addToImages = async (files: File[]) => {
     if (files.length === 0) return
-    setAdding(files.length)
-    reportAdded(
-      await addOurPictures(files, null, () => setAdding((count) => count - 1))
-    )
+    await addOurPictures(files, null, "Images")
     onChanged()
   }
 
@@ -158,11 +158,6 @@ export function Library({
                 </span>
               )}
               <div className="ml-auto flex items-center gap-2">
-                {adding > 0 && (
-                  <span className="text-xs text-muted-foreground">
-                    Adding {adding}…
-                  </span>
-                )}
                 <Button
                   variant="outline"
                   size="icon"
@@ -170,7 +165,6 @@ export function Library({
                   onClick={() => imagesInput.current?.click()}
                   aria-label="Add images"
                   title="Add images edited here"
-                  disabled={adding > 0}
                 >
                   <ImagePlusIcon />
                 </Button>
@@ -214,6 +208,7 @@ export function Library({
                   onDelete={() => remove(open)}
                   onChanged={onChanged}
                   onSelect={(photo) => setShownId(photo.id)}
+                  onPrompt={onPrompt}
                 />
               </div>
             ) : (
@@ -273,6 +268,7 @@ function FolderView({
   onDelete,
   onChanged,
   onSelect,
+  onPrompt,
 }: {
   folder: Folder
   onBack: () => void
@@ -282,9 +278,29 @@ function FolderView({
   onChanged: () => void
   /** Show one of its photos large. */
   onSelect: (photo: Photo) => void
+  onPrompt: (prompt: Prompt) => void
 }) {
+  const [sharing, setSharing] = React.useState(false)
+
+  /** Leave an album someone shared with you. */
+  const leave = () =>
+    onPrompt({
+      title: `Leave “${folder.name}”?`,
+      description: `It is ${folder.owner.displayName}'s album. Photos you put in it go back to your Images.`,
+      confirm: "Leave",
+      danger: true,
+      onConfirm: async () => {
+        try {
+          await unshareFolder(folder.id, "me")
+          onBack()
+          onChanged()
+        } catch (error) {
+          fail(error)
+        }
+      },
+    })
+
   const [photos, setPhotos] = React.useState<Photo[] | null>(null)
-  const [uploading, setUploading] = React.useState(0)
   const [dropping, setDropping] = React.useState(false)
   const inputRef = React.useRef<HTMLInputElement>(null)
 
@@ -305,12 +321,7 @@ function FolderView({
   /** Add pictures edited here straight into this folder. */
   const upload = async (files: File[]) => {
     if (files.length === 0) return
-    setUploading(files.length)
-    reportAdded(
-      await addOurPictures(files, folder.id, () =>
-        setUploading((count) => count - 1)
-      )
-    )
+    await addOurPictures(files, folder.id, folder.name)
     changed()
   }
 
@@ -341,56 +352,109 @@ function FolderView({
             className="-mx-[36px] -my-[28.5px] shrink-0 scale-[0.25]"
           />
           <h2 className="flex min-w-0">
-            <InlineName
-              value={folder.name}
-              label="Folder name"
-              onSave={onRename}
-              className="max-w-48 text-sm font-medium"
-              data-testid="folder-name"
-            />
+            {folder.mine ? (
+              <InlineName
+                value={folder.name}
+                label="Folder name"
+                onSave={onRename}
+                className="max-w-48 text-sm font-medium"
+                data-testid="folder-name"
+              />
+            ) : (
+              <span
+                className="max-w-48 truncate px-1.5 text-sm font-medium"
+                data-testid="folder-name"
+              >
+                {folder.name}
+              </span>
+            )}
           </h2>
+          {!folder.mine && (
+            <span
+              className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground"
+              title={`Shared by ${folder.owner.displayName}`}
+            >
+              <PersonAvatar person={folder.owner} className="size-5" />@
+              {folder.owner.username}
+            </span>
+          )}
         </div>
-        <ActionDivider />
-        <div
-          className="flex shrink-0 items-center gap-3.5 px-2.5"
-          role="radiogroup"
-          aria-label="Folder colour"
-        >
-          {(Object.keys(FOLDER_COLORS) as FolderColor[]).map((color) => (
-            <button
-              key={color}
-              type="button"
-              role="radio"
-              aria-checked={folder.color === color}
-              aria-label={FOLDER_COLORS[color].label}
-              title={FOLDER_COLORS[color].label}
-              onClick={() => void recolor(color)}
-              className={cn(
-                "size-3.5 rounded-full transition-transform outline-none hover:scale-125 focus-visible:ring-2 focus-visible:ring-ring",
-                folder.color === color &&
-                  "ring-[1.5px] ring-foreground ring-offset-[1.5px] ring-offset-background"
-              )}
-              style={{
-                background: `linear-gradient(to bottom, ${FOLDER_COLORS[color].front[0]}, ${FOLDER_COLORS[color].front[1]})`,
-              }}
-              data-testid={`color-${color}`}
-            />
-          ))}
-        </div>
+        {folder.mine && <ActionDivider />}
+        {folder.mine && (
+          <div
+            className="flex shrink-0 items-center gap-3.5 px-2.5"
+            role="radiogroup"
+            aria-label="Folder colour"
+          >
+            {(Object.keys(FOLDER_COLORS) as FolderColor[]).map((color) => (
+              <button
+                key={color}
+                type="button"
+                role="radio"
+                aria-checked={folder.color === color}
+                aria-label={FOLDER_COLORS[color].label}
+                title={FOLDER_COLORS[color].label}
+                onClick={() => void recolor(color)}
+                className={cn(
+                  "size-3.5 rounded-full transition-transform outline-none hover:scale-125 focus-visible:ring-2 focus-visible:ring-ring",
+                  folder.color === color &&
+                    "ring-[1.5px] ring-foreground ring-offset-[1.5px] ring-offset-background"
+                )}
+                style={{
+                  background: `linear-gradient(to bottom, ${FOLDER_COLORS[color].front[0]}, ${FOLDER_COLORS[color].front[1]})`,
+                }}
+                data-testid={`color-${color}`}
+              />
+            ))}
+          </div>
+        )}
         <ActionSpacer />
         <ActionDivider />
-        {uploading > 0 && (
-          <span className="px-2 text-xs whitespace-nowrap text-muted-foreground">
-            Adding {uploading}…
-          </span>
+        {folder.mine ? (
+          <>
+            <ActionButton
+              icon={
+                folder.members.length > 0 ? (
+                  <span className="flex -space-x-1.5">
+                    {folder.members.slice(0, 3).map((person) => (
+                      <PersonAvatar
+                        key={person.id}
+                        person={person}
+                        className="size-5 ring-2 ring-background"
+                      />
+                    ))}
+                  </span>
+                ) : (
+                  <UsersIcon />
+                )
+              }
+              label="Share"
+              onClick={() => setSharing(true)}
+            />
+            <ActionButton
+              icon={<Trash2Icon />}
+              label="Delete"
+              tone="danger"
+              onClick={onDelete}
+            />
+          </>
+        ) : (
+          <ActionButton
+            icon={<LogOutIcon />}
+            label="Leave album"
+            tone="danger"
+            onClick={leave}
+          />
         )}
-        <ActionButton
-          icon={<Trash2Icon />}
-          label="Delete"
-          tone="danger"
-          onClick={onDelete}
-        />
       </ActionBar>
+      {folder.mine && (
+        <ShareDialog
+          folder={folder}
+          open={sharing}
+          onOpenChange={setSharing}
+          onChanged={onChanged}
+        />
+      )}
 
       {/* The body adds photos: tap it (or the + tile), or drop files on it. */}
       <div

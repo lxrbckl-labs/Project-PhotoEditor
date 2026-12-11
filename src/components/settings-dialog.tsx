@@ -1,8 +1,14 @@
 import * as React from "react"
-import { CameraIcon, LogOutIcon, Trash2Icon } from "lucide-react"
+import { CameraIcon, LogOutIcon, Trash2Icon, UploadIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { AvatarCrop } from "@/components/avatar-crop"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { InlineName } from "@/components/inline-name"
 import { LayoutPicker } from "@/components/layout-picker"
 import { Button } from "@/components/ui/button"
@@ -138,19 +144,37 @@ export function SettingsDialog({
 
         {/* Profile: photo and name. */}
         <section className="flex items-center gap-4 border-b p-5">
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            disabled={busyPhoto}
-            className="group relative rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label="Change profile photo"
-            title="Change profile photo"
-          >
-            <Avatar user={user} className="size-16 text-xl" />
-            <span className="absolute inset-0 flex items-center justify-center rounded-full bg-black/50 opacity-0 transition-opacity group-hover:opacity-100">
-              <CameraIcon className="size-5" />
-            </span>
-          </button>
+          {/* Tap the photo: upload a new one, or remove this one. */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                disabled={busyPhoto}
+                className="group relative rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                aria-label="Profile photo options"
+                title="Change profile photo"
+              >
+                <Avatar user={user} className="size-16 text-xl" />
+                <span className="absolute inset-0 flex items-center justify-center rounded-full bg-black/50 opacity-0 transition-opacity group-hover:opacity-100 group-data-[state=open]:opacity-100">
+                  <CameraIcon className="size-5" />
+                </span>
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="min-w-48">
+              <DropdownMenuItem onSelect={() => fileRef.current?.click()}>
+                <UploadIcon />
+                Upload new photo
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                variant="destructive"
+                disabled={user.avatar === null}
+                onSelect={() => void removePhoto()}
+              >
+                <Trash2Icon />
+                Remove photo
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <div className="min-w-0 flex-1">
             <div className="-ml-1.5 min-w-0">
               <InlineName
@@ -164,18 +188,10 @@ export function SettingsDialog({
               @{user.username}
             </p>
           </div>
-          {user.avatar !== null && (
-            <Button
-              variant="outline"
-              size="icon"
-              className="size-8"
-              onClick={() => void removePhoto()}
-              aria-label="Remove profile photo"
-              title="Remove profile photo"
-            >
-              <Trash2Icon />
-            </Button>
-          )}
+          <Button variant="outline" size="sm" onClick={onSignOut}>
+            Sign out
+            <LogOutIcon />
+          </Button>
           <input
             ref={fileRef}
             type="file"
@@ -215,13 +231,6 @@ export function SettingsDialog({
             }
           />
         </section>
-
-        <div className="flex justify-end p-5">
-          <Button variant="outline" size="sm" onClick={onSignOut}>
-            <LogOutIcon />
-            Sign out
-          </Button>
-        </div>
       </DialogContent>
       {cropping && (
         <AvatarCrop
