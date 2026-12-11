@@ -6,13 +6,23 @@ import {
   ChevronDownIcon,
   FolderPlusIcon,
   ImagesIcon,
+  LayersIcon,
+  MoonStarIcon,
+  SunIcon,
   SaveIcon,
-  ShuffleIcon,
+  DicesIcon,
 } from "lucide-react"
 import { toast } from "sonner"
 
 import { CropOverlay } from "@/components/crop-overlay"
-import { Button } from "@/components/ui/button"
+import {
+  ActionBar,
+  ActionButton,
+  ActionDivider,
+  ActionSpacer,
+  ActionText,
+  barSliderClass,
+} from "@/components/ui/action-bar"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,10 +31,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Label } from "@/components/ui/label"
 import { Slider } from "@/components/ui/slider"
-import { Switch } from "@/components/ui/switch"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { fitRatio, toPixels, type Size } from "@/lib/crop"
 import { formatBytes, formatFor, MAX_QUALITY, MIN_QUALITY } from "@/lib/format"
 import { download } from "@/lib/image"
@@ -32,6 +39,7 @@ import { exportName, RATIOS, type Item } from "@/lib/items"
 import { FOLDER_COLORS, type Folder } from "@/lib/library"
 import { randomLook } from "@/lib/look"
 import { Renderer } from "@/lib/renderer"
+import { cn } from "@/lib/utils"
 import { addStamp } from "../../shared/marker.ts"
 
 /** A change to one photo, either fixed or worked out from that photo. */
@@ -267,90 +275,110 @@ export function Editor({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-t bg-card px-4 py-3">
-        <ToggleGroup
-          type="single"
-          variant="outline"
-          size="sm"
-          value={item.ratioKey}
-          onValueChange={chooseRatio}
-          aria-label="Crop shape"
+      {/* The controls: one glass action bar floating over the bottom, like
+          every bar in the app. Groups: crop shape | the look | quality |
+          size, save and download. */}
+      <div className="px-3 pt-1 pb-2">
+        <ActionBar
+          label="Edit this photo"
+          wordsAt="late"
+          className="mx-auto max-w-6xl"
         >
-          {RATIOS.map((entry) => (
-            <ToggleGroupItem key={entry.key} value={entry.key} className="px-3">
-              {entry.label}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-
-        <div className="flex items-center gap-2">
-          <Switch
-            id="night-glow"
-            checked={enabled}
-            onCheckedChange={(value) => onPatch({ enabled: value }, applyAll)}
-          />
-          <Label htmlFor="night-glow">Night glow</Label>
-        </div>
-
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={!enabled}
-          onClick={() => onPatch(() => ({ look: randomLook() }), applyAll)}
-        >
-          <ShuffleIcon />
-          {many && applyAll ? "Shuffle all" : "Shuffle"}
-        </Button>
-
-        {many && (
-          <div className="flex items-center gap-2">
-            <Switch
-              id="apply-all"
-              checked={applyAll}
-              onCheckedChange={onApplyAll}
-            />
-            <Label htmlFor="apply-all">Apply to all</Label>
+          <div
+            role="radiogroup"
+            aria-label="Crop shape"
+            className="flex shrink-0 items-center gap-0.5"
+          >
+            {RATIOS.map((entry) => (
+              <ActionButton
+                key={entry.key}
+                role="radio"
+                aria-checked={item.ratioKey === entry.key}
+                pressed={item.ratioKey === entry.key}
+                icon={null}
+                label={entry.label}
+                wordOnly
+                onClick={() => chooseRatio(entry.key)}
+              />
+            ))}
           </div>
-        )}
-
-        <div className="flex items-center gap-3">
-          <Label htmlFor="quality" className="shrink-0">
-            Quality
-          </Label>
-          <Slider
-            id="quality"
-            className="w-28"
-            min={MIN_QUALITY}
-            max={MAX_QUALITY}
-            step={1}
-            value={[quality]}
-            onValueChange={([value]) => onQuality(value)}
-            aria-label="Quality"
+          <ActionDivider />
+          <ActionButton
+            icon={
+              // The icon answers the click: a moon while the glow is on, a
+              // sun (the photo as it was) while it is off, spinning in.
+              <span
+                key={enabled ? "on" : "off"}
+                className="flex animate-in duration-300 zoom-in-50 spin-in-90 motion-reduce:animate-none"
+              >
+                {enabled ? <MoonStarIcon /> : <SunIcon />}
+              </span>
+            }
+            label="Night glow"
+            title={
+              enabled
+                ? "Night glow is on. Tap to see the photo as it was."
+                : "Night glow is off. Tap to turn it on."
+            }
+            pressed={enabled}
+            onClick={() => onPatch({ enabled: !enabled }, applyAll)}
           />
-          <span
-            className="w-36 text-xs text-muted-foreground tabular-nums"
-            data-testid="quality"
-          >
-            {quality}% {format.label}
-            {format.label === "PNG" ? " · lossless" : ""}
-            {estimate === null ? "" : ` · ≈${formatBytes(estimate)}`}
-          </span>
-        </div>
-
-        <div className="ml-auto flex items-center gap-3">
-          <span
-            className="text-xs text-muted-foreground tabular-nums"
-            data-testid="crop-size"
-          >
+          <ActionButton
+            icon={<DicesIcon />}
+            label={many && applyAll ? "Shuffle all" : "Shuffle"}
+            title={
+              many && applyAll
+                ? "Roll a new random look for every photo"
+                : "Roll a new random look"
+            }
+            disabled={!enabled}
+            onClick={() => onPatch(() => ({ look: randomLook() }), applyAll)}
+          />
+          {many && (
+            <ActionButton
+              icon={<LayersIcon />}
+              label="Apply to all"
+              pressed={applyAll}
+              onClick={() => onApplyAll(!applyAll)}
+            />
+          )}
+          <ActionDivider />
+          <div className="flex shrink-0 items-center gap-2 pl-1">
+            <ActionText>Quality</ActionText>
+            <Slider
+              id="quality"
+              className={cn("w-24", barSliderClass)}
+              min={MIN_QUALITY}
+              max={MAX_QUALITY}
+              step={1}
+              value={[quality]}
+              onValueChange={([value]) => onQuality(value)}
+              aria-label="Quality"
+            />
+            <ActionText className="min-w-28" data-testid="quality">
+              {quality}% {format.label}
+              {format.label === "PNG" ? " · lossless" : ""}
+              {estimate === null ? "" : ` · ≈${formatBytes(estimate)}`}
+            </ActionText>
+          </div>
+          <ActionSpacer />
+          <ActionText className="hidden @4xl:block" data-testid="crop-size">
             {pixels.w} × {pixels.h}
-          </span>
+          </ActionText>
+          <ActionDivider />
           {folders !== null && (
-            <div className="flex" data-testid="save">
-              <Button
-                variant="default"
-                size="sm"
+            <div className="flex shrink-0 items-center" data-testid="save">
+              <ActionButton
+                primary
                 className="rounded-r-none"
-                disabled={storing !== null || !bitmap || saved || !enabled}
+                icon={saved ? <CheckIcon /> : <SaveIcon />}
+                label={
+                  storing !== null
+                    ? `Saving ${storing}${many ? ` of ${count}` : ""}…`
+                    : saved
+                      ? "Saved"
+                      : "Save"
+                }
                 title={
                   saved
                     ? "Already saved. A picture is saved only once."
@@ -358,30 +386,23 @@ export function Editor({
                       ? "Turn on Night glow to save. Only edited pictures are kept."
                       : "Save to Images"
                 }
+                disabled={storing !== null || !bitmap || saved || !enabled}
                 onClick={() => onStore(null, false)}
-              >
-                {saved ? <CheckIcon /> : <SaveIcon />}
-                {storing !== null
-                  ? `Saving ${storing}${many ? ` of ${count}` : ""}…`
-                  : saved
-                    ? "Saved"
-                    : "Save"}
-              </Button>
+              />
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="default"
-                    size="sm"
-                    className="rounded-l-none border-l border-l-primary-foreground/20 px-1.5"
+                  <ActionButton
+                    primary
+                    iconOnly
+                    className="rounded-l-none border-l border-l-primary-foreground/20 px-1"
+                    icon={<ChevronDownIcon />}
+                    label="Save to a folder"
                     disabled={
                       storing !== null ||
                       !bitmap ||
                       (!many && (saved || !enabled))
                     }
-                    aria-label="Save to a folder"
-                  >
-                    <ChevronDownIcon />
-                  </Button>
+                  />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="min-w-56">
                   {(many ? [false, true] : [false]).map((all) => (
@@ -390,13 +411,12 @@ export function Editor({
                       <DropdownMenuLabel>
                         {all ? `Save all ${count} to` : "Save this photo to"}
                       </DropdownMenuLabel>
-                      <DropdownMenuItem
-                        disabled={!all && (saved || !enabled)}
-                        onSelect={() => onStore(null, all)}
-                      >
-                        <ImagesIcon />
-                        Images (no folder)
-                      </DropdownMenuItem>
+                      {all && (
+                        <DropdownMenuItem onSelect={() => onStore(null, true)}>
+                          <ImagesIcon />
+                          Images
+                        </DropdownMenuItem>
+                      )}
                       {folders.map((folder) => (
                         <DropdownMenuItem
                           key={folder.id}
@@ -415,6 +435,7 @@ export function Editor({
                           </span>
                         </DropdownMenuItem>
                       ))}
+                      {folders.length > 0 && <DropdownMenuSeparator />}
                       <DropdownMenuItem
                         disabled={!all && (saved || !enabled)}
                         onSelect={() => onStore("new", all)}
@@ -428,24 +449,25 @@ export function Editor({
               </DropdownMenu>
             </div>
           )}
-          <Button
-            variant={many ? "outline" : "default"}
-            size="sm"
+          <ActionButton
+            icon={<DownloadIcon />}
+            label={exporting ? "Downloading…" : `Download ${format.label}`}
             disabled={exporting || !bitmap}
             onClick={save}
-          >
-            <DownloadIcon />
-            {exporting ? "Saving…" : `Download ${format.label}`}
-          </Button>
+          />
           {many && (
-            <Button size="sm" disabled={savingAll !== null} onClick={onSaveAll}>
-              <FolderDownIcon />
-              {savingAll === null
-                ? `Download all (${count})`
-                : `Saving ${savingAll} of ${count}…`}
-            </Button>
+            <ActionButton
+              icon={<FolderDownIcon />}
+              label={
+                savingAll === null
+                  ? `Download all (${count})`
+                  : `Downloading ${savingAll} of ${count}…`
+              }
+              disabled={savingAll !== null}
+              onClick={onSaveAll}
+            />
           )}
-        </div>
+        </ActionBar>
       </div>
     </div>
   )

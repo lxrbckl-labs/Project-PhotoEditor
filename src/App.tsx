@@ -7,7 +7,6 @@ import { Filmstrip } from "@/components/filmstrip"
 import { Library } from "@/components/library"
 import { PromptDialog, type Prompt } from "@/components/prompt-dialog"
 import { Avatar, SettingsDialog } from "@/components/settings-dialog"
-import { Button } from "@/components/ui/button"
 import { clampQuality, formatFor } from "@/lib/format"
 import { download, loadImage } from "@/lib/image"
 import {
@@ -78,8 +77,6 @@ export function App({ user, onUser, onSignOut }: AppProps) {
   const [applyAll, setApplyAll] = React.useState(false)
   const [savingAll, setSavingAll] = React.useState<number | null>(null)
   const [quality, setQuality] = React.useState(storedQuality)
-  /** Which screen shows while photos are open. With none open it is home. */
-  const [view, setView] = React.useState<"editor" | "library">("editor")
   /** The library's folders, null while loading. */
   const [folders, setFolders] = React.useState<Folder[] | null>(null)
   /** False when the server has no library, as on the plain static build. */
@@ -202,8 +199,14 @@ export function App({ user, onUser, onSignOut }: AppProps) {
    */
   const add = React.useCallback(async (files: File[]) => {
     if (files.length === 0) return
-    setView("editor")
     setOpening((count) => count + files.length)
+    // Opening several takes a moment: say so until they are all open.
+    const progress =
+      files.length > 1
+        ? toast.loading(`Opening ${files.length} photos…`, {
+            duration: Infinity,
+          })
+        : null
     let failed = 0
     let ours = 0
     const added = new Set<string>()
@@ -234,6 +237,7 @@ export function App({ user, onUser, onSignOut }: AppProps) {
         setOpening((count) => count - 1)
       }
     }
+    if (progress !== null) toast.dismiss(progress)
     if (ours > 0) {
       toast.error(
         ours === 1
@@ -431,16 +435,14 @@ export function App({ user, onUser, onSignOut }: AppProps) {
   // Top right is also where the editing pill sits; there the photo joins it.
   // While a picture is being edited the profile photo is hidden: the
   // editor's bar and strip own the screen's edges.
-  const editing = Boolean(selected) && view === "editor"
-  const avatarInPill = user.settings.avatarPosition === "top-right" && !editing
+  const editing = Boolean(selected)
   const profileButton = (
     <button
       type="button"
       onClick={() => setSettingsOpen(true)}
       className={cn(
         "block rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        !avatarInPill &&
-          "border bg-background/60 p-1 backdrop-blur-[10px] backdrop-grayscale"
+        "border bg-background/60 p-1 backdrop-blur-[10px] backdrop-grayscale"
       )}
       aria-label="Settings"
       title={`${user.displayName} · Settings`}
@@ -452,38 +454,8 @@ export function App({ user, onUser, onSignOut }: AppProps) {
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      {/* No header bar: while editing, a pill in the corner switches between
-          the editor and the folders. */}
-      {(opening > 0 || selected || avatarInPill) && (
-        <div className="absolute top-3 right-3 z-20 flex items-center gap-1 rounded-full border bg-background/60 p-1 backdrop-blur-[10px] backdrop-grayscale">
-          {opening > 0 && (
-            <span className="pl-2 text-xs text-muted-foreground">
-              Opening {opening} {opening === 1 ? "photo" : "photos"}…
-            </span>
-          )}
-          {selected && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="rounded-full"
-              data-testid="switch-view"
-              onClick={() =>
-                setView((current) =>
-                  current === "editor" ? "library" : "editor"
-                )
-              }
-            >
-              {view === "editor"
-                ? "Folders"
-                : `Back to editor (${items.length})`}
-            </Button>
-          )}
-          {avatarInPill && profileButton}
-        </div>
-      )}
-      {/* Your profile photo, where you put it (Settings): opens Settings.
-          Top right it joins the editing pill instead of sitting on it. */}
-      {!avatarInPill && !editing && (
+      {/* Your profile photo, where you put it (Settings): opens Settings. */}
+      {!editing && (
         <div
           className={cn("absolute z-20", SPOT[user.settings.avatarPosition])}
         >
@@ -498,7 +470,7 @@ export function App({ user, onUser, onSignOut }: AppProps) {
         onSignOut={onSignOut}
       />
 
-      {selected && view === "editor" ? (
+      {selected ? (
         <>
           <Editor
             key={selected.id}
