@@ -31,6 +31,8 @@ export type Folder = {
   count: number
   /** Id of the newest photo, or null when the folder is empty. */
   cover: number | null
+  /** Ids of its newest photos, newest first, at most three. */
+  previews: number[]
 }
 
 export type Photo = {

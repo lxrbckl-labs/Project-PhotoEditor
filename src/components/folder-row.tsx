@@ -251,7 +251,7 @@ export function FolderRow({ folders, onOpen, onReorder }: FolderRowProps) {
         ref={rowRef}
         onScroll={measure}
         className={cn(
-          "-mx-2 no-scrollbar flex gap-2 overflow-x-auto px-2 pt-3 pb-1",
+          "-mx-2 no-scrollbar flex gap-2 overflow-x-auto px-2 pt-7 pb-1",
           drag && "cursor-grabbing select-none"
         )}
         data-testid="folders"
@@ -355,11 +355,7 @@ function FolderTile({
         )}
         title={`${folder.name} — click to open, hold to move`}
       >
-        <FolderIcon
-          cover={folder.cover}
-          count={folder.count}
-          color={folder.color}
-        />
+        <FolderIcon previews={folder.previews} color={folder.color} />
         <span className="w-full truncate text-center text-xs font-medium">
           {folder.name}
         </span>
@@ -374,23 +370,47 @@ function FolderTile({
 const EASE = "duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]"
 
 /**
- * A folder drawn in CSS. On hover (or keyboard focus) its front swings open
- * toward the viewer and the newest photo rises out of it; an empty folder
- * shows a blank sheet. Motion is skipped for people who ask for less.
+ * Where each photo sits when a folder fans open, for one, two or three
+ * photos, oldest first so the newest lands in front: sideways shift and
+ * lift in pixels, and turn in degrees.
+ */
+const FAN: Record<number, { x: number; y: number; r: number }[]> = {
+  1: [{ x: 0, y: -30, r: 2 }],
+  2: [
+    { x: -14, y: -28, r: -10 },
+    { x: 12, y: -32, r: 7 },
+  ],
+  3: [
+    { x: -22, y: -24, r: -15 },
+    { x: 22, y: -26, r: 14 },
+    { x: 0, y: -34, r: -1 },
+  ],
+}
+
+/** How the stacked photos sit inside a closed folder: a little untidy. */
+const REST = [-4, 3, 0]
+
+/**
+ * A folder drawn in CSS. On hover (or keyboard focus, or while it is being
+ * dragged) its front swings open toward the viewer and its newest photos fan
+ * up out of it, up to three; an empty folder shows a blank sheet. Motion is
+ * skipped for people who ask for less.
  */
 export function FolderIcon({
-  cover,
-  count,
+  previews,
   color,
   className,
 }: {
-  cover: number | null
-  count: number
+  /** Ids of the newest photos, newest first. */
+  previews: number[]
   color: FolderColor
   className?: string
 }) {
-  const sheets = Math.min(count, 2)
   const paint = FOLDER_COLORS[color] ?? FOLDER_COLORS.periwinkle
+  // Oldest first, so the newest is drawn last and sits on top.
+  const sheets: (number | null)[] =
+    previews.length > 0 ? previews.slice(0, 3).reverse() : [null]
+  const fan = FAN[sheets.length]
   return (
     <div
       className={cn("relative h-[76px] w-24 [perspective:520px]", className)}
@@ -407,35 +427,42 @@ export function FolderIcon({
       <div className="absolute top-0 left-0 h-3 w-10 rounded-t-md bg-[var(--folder-back)]" />
       <div className="absolute inset-x-0 top-2 bottom-0 rounded-lg rounded-tl-none bg-[var(--folder-back)] shadow-[inset_0_-12px_18px_rgba(0,0,0,0.25)]" />
 
-      {/* Paper behind the cover, for folders holding more than one photo. */}
-      {sheets > 1 && (
+      {/* The photos, or one blank sheet, fanning up out of the folder. */}
+      {sheets.map((id, index) => (
         <div
+          key={id ?? "blank"}
           className={cn(
-            "absolute inset-x-3 top-3 bottom-3 rotate-[-4deg] rounded-sm bg-neutral-200 transition-transform motion-reduce:transition-none",
+            "absolute inset-x-2.5 top-3 bottom-3 overflow-hidden rounded-[3px] bg-neutral-100 shadow-md transition-transform motion-reduce:transition-none",
+            id !== null && "border-2 border-white",
             EASE,
-            "group-focus-within/tile:-translate-y-3 group-hover/tile:-translate-y-3 group-hover/tile:rotate-[-9deg] group-[.is-open]/tile:-translate-y-3"
+            "[transform:translate(0,var(--rest-y))_rotate(var(--rest-r))]",
+            "group-hover/tile:[transform:translate(var(--fan-x),var(--fan-y))_rotate(var(--fan-r))]",
+            "group-focus-within/tile:[transform:translate(var(--fan-x),var(--fan-y))_rotate(var(--fan-r))]",
+            "group-[.is-open]/tile:[transform:translate(var(--fan-x),var(--fan-y))_rotate(var(--fan-r))]"
           )}
-        />
-      )}
-
-      {/* The newest photo, or a blank sheet. */}
-      <div
-        className={cn(
-          "absolute inset-x-2.5 top-3 bottom-3 overflow-hidden rounded-sm bg-neutral-100 shadow-md transition-transform motion-reduce:transition-none",
-          EASE,
-          "group-focus-within/tile:-translate-y-5 group-hover/tile:-translate-y-5 group-hover/tile:rotate-[3deg] group-[.is-open]/tile:-translate-y-5"
-        )}
-      >
-        {cover !== null && (
-          <img
-            src={thumbUrl(cover)}
-            alt=""
-            loading="lazy"
-            draggable={false}
-            className="size-full object-cover"
-          />
-        )}
-      </div>
+          style={
+            {
+              "--rest-y": `${(sheets.length - 1 - index) * -1}px`,
+              "--rest-r": `${sheets.length > 1 ? REST[index] : 0}deg`,
+              "--fan-x": `${fan[index].x}px`,
+              "--fan-y": `${id === null ? -18 : fan[index].y}px`,
+              "--fan-r": `${fan[index].r}deg`,
+              // Each photo leaves a moment after the one behind it.
+              transitionDelay: `${index * 35}ms`,
+            } as React.CSSProperties
+          }
+        >
+          {id !== null && (
+            <img
+              src={thumbUrl(id)}
+              alt=""
+              loading="lazy"
+              draggable={false}
+              className="size-full object-cover"
+            />
+          )}
+        </div>
+      ))}
 
       {/* Front flap, hinged at the bottom, swings open toward the viewer. */}
       <div

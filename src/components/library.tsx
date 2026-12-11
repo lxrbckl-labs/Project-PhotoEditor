@@ -334,8 +334,7 @@ function FolderView({
         <ActionDivider />
         <div className="flex min-w-0 shrink items-center gap-2 px-1.5">
           <FolderIcon
-            cover={null}
-            count={0}
+            previews={[]}
             color={folder.color}
             className="-mx-[36px] -my-[28.5px] shrink-0 scale-[0.25]"
           />

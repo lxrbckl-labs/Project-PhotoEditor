@@ -45,10 +45,18 @@ describe("Library", () => {
     expect(library.folder(trip.id)).toMatchObject({
       count: 2,
       cover: second.id,
+      previews: [second.id, first.id],
     })
     expect(library.photos(trip.id).map((p) => p.id)).toEqual([
       second.id,
       first.id,
+    ])
+    const third = library.addPhoto(trip.id, photo("three.png"))
+    const fourth = library.addPhoto(trip.id, photo("four.png"))
+    expect(library.folder(trip.id)?.previews).toEqual([
+      fourth.id,
+      third.id,
+      second.id,
     ])
     expect(library.renameFolder(trip.id, "Japan")?.name).toBe("Japan")
   })

@@ -35,7 +35,12 @@ export type Folder = {
   count: number
   /** Id of the newest photo, shown as the folder's cover, or null when empty. */
   cover: number | null
+  /** Ids of its newest photos, newest first, at most PREVIEW_COUNT. */
+  previews: number[]
 }
+
+/** How many photos a folder shows when it fans open. */
+export const PREVIEW_COUNT = 3
 
 export type Photo = {
   id: number
@@ -155,8 +160,16 @@ export class Library {
          FROM folders f LEFT JOIN photos p ON p.folder_id = f.id
          GROUP BY f.id ORDER BY f.position, f.id`
       )
-      .all() as Folder[]
-    return rows.map((row) => ({ ...row }))
+      .all() as Omit<Folder, "previews">[]
+    const newest = this.db.prepare(
+      "SELECT id FROM photos WHERE folder_id = ? ORDER BY id DESC LIMIT ?"
+    )
+    return rows.map((row) => ({
+      ...row,
+      previews: (newest.all(row.id, PREVIEW_COUNT) as { id: number }[]).map(
+        (photo) => photo.id
+      ),
+    }))
   }
 
   folder(id: number): Folder | null {
