@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http"
 
-import { cleanName, type Library } from "./library.ts"
+import { cleanName, isColor, type Library } from "./library.ts"
 
 /**
  * The library's HTTP API, mounted at /api by both the dev server and the
@@ -8,7 +8,7 @@ import { cleanName, type Library } from "./library.ts"
  *
  *   GET    /api/folders                      list folders
  *   POST   /api/folders          {name}      create a folder
- *   PATCH  /api/folders/:id      {name}      rename it
+ *   PATCH  /api/folders/:id  {name?, color?}  rename or recolour it
  *   DELETE /api/folders/:id                  delete it and its photos
  *   PUT    /api/folders/order    {ids}       set the folders' order
  *   GET    /api/folders/:id/photos           list its photos, newest first
@@ -140,7 +140,13 @@ export async function handleApi(
       if (parts.length === 2) {
         if (method === "PATCH") {
           const body = await readJson(req)
-          return changed(200, library.renameFolder(id, name(body.name)))
+          if (body.color !== undefined && !isColor(body.color))
+            throw new HttpError(400, "Unknown folder colour.")
+          if (body.name === undefined && body.color === undefined)
+            throw new HttpError(400, "Nothing to change.")
+          if (body.name !== undefined) library.renameFolder(id, name(body.name))
+          if (isColor(body.color)) library.setFolderColor(id, body.color)
+          return changed(200, library.folder(id))
         }
         if (method === "DELETE") {
           library.deleteFolder(id)

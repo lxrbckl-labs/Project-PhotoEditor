@@ -3,9 +3,30 @@
  * `server/api.ts` for the routes. The types mirror `server/library.ts`.
  */
 
+/**
+ * Folder colours, from the Heatwave background's palette plus the night glow
+ * orange. `front` is the flap's gradient, `back` the panel behind it. The
+ * names must match COLOR_NAMES in server/library.ts.
+ */
+export const FOLDER_COLORS = {
+  indigo: { label: "Indigo", front: ["#8a7be0", "#4a3a9c"], back: "#33296e" },
+  periwinkle: {
+    label: "Periwinkle",
+    front: ["#c4d7f6", "#8eb2ea"],
+    back: "#5f83bd",
+  },
+  olive: { label: "Olive", front: ["#a5c26a", "#6e8c3c"], back: "#4d6528" },
+  mint: { label: "Mint", front: ["#f3fcfb", "#d6f2ef"], back: "#9fc9c3" },
+  sand: { label: "Sand", front: ["#f9e7bd", "#f2d48c"], back: "#c9a556" },
+  ember: { label: "Ember", front: ["#fdba74", "#f97316"], back: "#c2410c" },
+} as const
+
+export type FolderColor = keyof typeof FOLDER_COLORS
+
 export type Folder = {
   id: number
   name: string
+  color: FolderColor
   createdAt: number
   count: number
   /** Id of the newest photo, or null when the folder is empty. */
@@ -55,6 +76,8 @@ export const renameFolder = (id: number, name: string) =>
 /** Save the folders' order; `ids` lists every folder once. */
 export const reorderFolders = (ids: number[]) =>
   call<Folder[]>("/folders/order", json("PUT", { ids }))
+export const setFolderColor = (id: number, color: FolderColor) =>
+  call<Folder>(`/folders/${id}`, json("PATCH", { color }))
 export const deleteFolder = (id: number) =>
   call<void>(`/folders/${id}`, { method: "DELETE" })
 

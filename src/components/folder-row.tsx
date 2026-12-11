@@ -14,7 +14,12 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { thumbUrl, type Folder } from "@/lib/library"
+import {
+  FOLDER_COLORS,
+  thumbUrl,
+  type Folder,
+  type FolderColor,
+} from "@/lib/library"
 import { cn } from "@/lib/utils"
 
 type FolderRowProps = {
@@ -376,7 +381,11 @@ function FolderTile({
         )}
         title={`${folder.name} — click to open, hold to move`}
       >
-        <FolderIcon cover={folder.cover} count={folder.count} />
+        <FolderIcon
+          cover={folder.cover}
+          count={folder.count}
+          color={folder.color}
+        />
         <span className="w-full truncate text-center text-xs font-medium">
           {folder.name}
         </span>
@@ -417,16 +426,34 @@ const EASE = "duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]"
  * toward the viewer and the newest photo rises out of it; an empty folder
  * shows a blank sheet. Motion is skipped for people who ask for less.
  */
-function FolderIcon({ cover, count }: { cover: number | null; count: number }) {
+export function FolderIcon({
+  cover,
+  count,
+  color,
+  className,
+}: {
+  cover: number | null
+  count: number
+  color: FolderColor
+  className?: string
+}) {
   const sheets = Math.min(count, 2)
+  const paint = FOLDER_COLORS[color] ?? FOLDER_COLORS.periwinkle
   return (
     <div
-      className="relative h-[76px] w-24 [perspective:520px]"
+      className={cn("relative h-[76px] w-24 [perspective:520px]", className)}
+      style={
+        {
+          "--folder-back": paint.back,
+          "--folder-front-from": paint.front[0],
+          "--folder-front-to": paint.front[1],
+        } as React.CSSProperties
+      }
       aria-hidden="true"
     >
       {/* Back panel with its tab. */}
-      <div className="absolute top-0 left-0 h-3 w-10 rounded-t-md bg-orange-500/80" />
-      <div className="absolute inset-x-0 top-2 bottom-0 rounded-lg rounded-tl-none bg-orange-500/80 shadow-[inset_0_-12px_18px_rgba(0,0,0,0.25)]" />
+      <div className="absolute top-0 left-0 h-3 w-10 rounded-t-md bg-[var(--folder-back)]" />
+      <div className="absolute inset-x-0 top-2 bottom-0 rounded-lg rounded-tl-none bg-[var(--folder-back)] shadow-[inset_0_-12px_18px_rgba(0,0,0,0.25)]" />
 
       {/* Paper behind the cover, for folders holding more than one photo. */}
       {sheets > 1 && (
@@ -461,7 +488,7 @@ function FolderIcon({ cover, count }: { cover: number | null; count: number }) {
       {/* Front flap, hinged at the bottom, swings open toward the viewer. */}
       <div
         className={cn(
-          "absolute inset-x-0 top-5 bottom-0 origin-bottom rounded-lg bg-gradient-to-b from-orange-300 to-orange-400 shadow-[0_-1px_0_rgba(255,255,255,0.35)_inset,0_6px_14px_-6px_rgba(0,0,0,0.6)] transition-transform motion-reduce:transition-none",
+          "absolute inset-x-0 top-5 bottom-0 origin-bottom rounded-lg bg-gradient-to-b from-[var(--folder-front-from)] to-[var(--folder-front-to)] shadow-[0_-1px_0_rgba(255,255,255,0.35)_inset,0_6px_14px_-6px_rgba(0,0,0,0.6)] transition-transform motion-reduce:transition-none",
           EASE,
           "group-focus-within/tile:[transform:rotateX(-38deg)] group-hover/tile:[transform:rotateX(-38deg)] group-[.is-open]/tile:[transform:rotateX(-38deg)]"
         )}

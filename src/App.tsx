@@ -343,10 +343,9 @@ export function App() {
     <div className="relative isolate flex h-svh flex-col bg-background text-foreground">
       {/* The animated background, behind everything else. */}
       <Heatwave className="!absolute inset-0 -z-10" aria-hidden="true" />
-      <header className="relative flex items-center gap-2 border-b bg-background/40 px-4 py-3 backdrop-blur-md">
-        <span className="size-2.5 rounded-full bg-orange-400 shadow-[0_0_10px_2px_rgba(251,146,60,0.7)]" />
-        <h1 className="text-sm font-medium tracking-tight">Photo Editor</h1>
-        <div className="ml-auto flex items-center gap-3">
+      {/* No header bar: what it held floats in the corner, when needed. */}
+      {(opening > 0 || selected) && (
+        <div className="absolute top-3 right-3 z-20 flex items-center gap-2 rounded-full border bg-background/60 py-1 pr-1 pl-3 backdrop-blur-md">
           {opening > 0 && (
             <span className="text-xs text-muted-foreground">
               Opening {opening} {opening === 1 ? "photo" : "photos"}…
@@ -356,6 +355,7 @@ export function App() {
             <Button
               variant="ghost"
               size="sm"
+              className="rounded-full"
               data-testid="switch-view"
               onClick={() =>
                 setView((current) =>
@@ -369,7 +369,7 @@ export function App() {
             </Button>
           )}
         </div>
-      </header>
+      )}
 
       {selected && view === "editor" ? (
         <>

@@ -85,6 +85,22 @@ describe("Library", () => {
     }
   })
 
+  it("gives new folders the palette in turn and lets them be recoloured", () => {
+    const colors = ["a", "b", "c", "d", "e", "f"].map(
+      (name) => library.createFolder(name).color
+    )
+    expect(colors).toEqual([
+      "indigo",
+      "periwinkle",
+      "olive",
+      "mint",
+      "sand",
+      "indigo",
+    ])
+    const first = library.folders()[0]
+    expect(library.setFolderColor(first.id, "ember")?.color).toBe("ember")
+  })
+
   it("stores the photo and its thumbnail", () => {
     const folder = library.createFolder("F")
     const saved = library.addPhoto(folder.id, photo())
@@ -184,6 +200,20 @@ describe("handleApi", () => {
     expect([...new Uint8Array(await response.arrayBuffer())]).toEqual([1, 2])
 
     response = await fetch(
+      `${base}/folders/${folder.id}`,
+      json("PATCH", { color: "olive" })
+    )
+    expect(((await response.json()) as { color: string }).color).toBe("olive")
+    expect(
+      (
+        await fetch(
+          `${base}/folders/${folder.id}`,
+          json("PATCH", { color: "red" })
+        )
+      ).status
+    ).toBe(400)
+
+    response = await fetch(
       `${base}/photos/${saved.id}`,
       json("PATCH", { name: "renamed.png" })
     )
@@ -196,7 +226,7 @@ describe("handleApi", () => {
     response = await fetch(`${base}/folders/${folder.id}`, { method: "DELETE" })
     expect(response.status).toBe(204)
     expect(await (await fetch(`${base}/folders`)).json()).toEqual([])
-    expect(changes).toBe(5)
+    expect(changes).toBe(6)
   })
 
   it("refuses bad input", async () => {

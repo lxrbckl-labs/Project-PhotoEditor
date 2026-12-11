@@ -12,7 +12,7 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 
-import { FolderRow } from "@/components/folder-row"
+import { FolderIcon, FolderRow } from "@/components/folder-row"
 import type { Prompt } from "@/components/prompt-dialog"
 import { Button } from "@/components/ui/button"
 import {
@@ -26,12 +26,16 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { formatBytes } from "@/lib/format"
+import { cn } from "@/lib/utils"
 import { download } from "@/lib/image"
 import {
   createFolder,
   deleteFolder,
   deletePhoto,
   fetchPhoto,
+  FOLDER_COLORS,
+  setFolderColor,
+  type FolderColor,
   listPhotos,
   renameFolder,
   storePhoto,
@@ -304,6 +308,16 @@ function FolderView({
 
   const others = folders.filter((other) => other.id !== folder.id)
 
+  const recolor = async (color: FolderColor) => {
+    if (color === folder.color) return
+    try {
+      await setFolderColor(folder.id, color)
+      onChanged()
+    } catch (error) {
+      fail(error)
+    }
+  }
+
   return (
     <section className="flex flex-1 flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -355,6 +369,39 @@ function FolderView({
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
+      </div>
+
+      <div
+        className="flex items-center gap-3"
+        role="radiogroup"
+        aria-label="Folder colour"
+      >
+        <FolderIcon
+          cover={folder.cover}
+          count={folder.count}
+          color={folder.color}
+          className="-my-5 -mr-11 origin-left scale-50"
+        />
+        {(Object.keys(FOLDER_COLORS) as FolderColor[]).map((color) => (
+          <button
+            key={color}
+            type="button"
+            role="radio"
+            aria-checked={folder.color === color}
+            aria-label={FOLDER_COLORS[color].label}
+            title={FOLDER_COLORS[color].label}
+            onClick={() => void recolor(color)}
+            className={cn(
+              "size-6 rounded-full transition-transform outline-none hover:scale-110 focus-visible:ring-2 focus-visible:ring-ring",
+              folder.color === color &&
+                "ring-2 ring-foreground ring-offset-2 ring-offset-background"
+            )}
+            style={{
+              background: `linear-gradient(to bottom, ${FOLDER_COLORS[color].front[0]}, ${FOLDER_COLORS[color].front[1]})`,
+            }}
+            data-testid={`color-${color}`}
+          />
+        ))}
       </div>
 
       {photos === null ? (

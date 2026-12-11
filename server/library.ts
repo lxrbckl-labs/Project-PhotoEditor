@@ -8,9 +8,29 @@ import { DatabaseSync } from "node:sqlite"
  * library is a single file that is easy to copy somewhere safe.
  */
 
+/**
+ * The colours a folder can be, named after the Heatwave background's palette
+ * (plus the night glow orange). The hex values live in the app
+ * (`FOLDER_COLORS` in src/lib/library.ts); the server only checks names.
+ */
+export const COLOR_NAMES = [
+  "indigo",
+  "periwinkle",
+  "olive",
+  "mint",
+  "sand",
+  "ember",
+] as const
+export type ColorName = (typeof COLOR_NAMES)[number]
+
+export function isColor(value: unknown): value is ColorName {
+  return COLOR_NAMES.includes(value as ColorName)
+}
+
 export type Folder = {
   id: number
   name: string
+  color: ColorName
   createdAt: number
   count: number
   /** Id of the newest photo, shown as the folder's cover, or null when empty. */
@@ -107,6 +127,20 @@ export class Library {
         UPDATE folders SET position = id;
       `)
     }
+    // Each folder has a colour. Folders made before that get the palette
+    // in turn, so they do not all look the same.
+    if (!columns.some((column) => column.name === "color")) {
+      this.db.exec(
+        "ALTER TABLE folders ADD COLUMN color TEXT NOT NULL DEFAULT 'periwinkle'"
+      )
+      const update = this.db.prepare(
+        "UPDATE folders SET color = ? WHERE id = ?"
+      )
+      const ids = this.db
+        .prepare("SELECT id FROM folders ORDER BY position, id")
+        .all() as { id: number }[]
+      ids.forEach(({ id }, index) => update.run(COLOR_NAMES[index % 5], id))
+    }
   }
 
   close() {
@@ -116,7 +150,7 @@ export class Library {
   folders(): Folder[] {
     const rows = this.db
       .prepare(
-        `SELECT f.id, f.name, f.created_at AS createdAt,
+        `SELECT f.id, f.name, f.color, f.created_at AS createdAt,
                 COUNT(p.id) AS count, MAX(p.id) AS cover
          FROM folders f LEFT JOIN photos p ON p.folder_id = f.id
          GROUP BY f.id ORDER BY f.position, f.id`
@@ -132,11 +166,18 @@ export class Library {
   createFolder(name: string, now = Date.now()): Folder {
     const { lastInsertRowid } = this.db
       .prepare(
-        `INSERT INTO folders (name, created_at, position)
-         VALUES (?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM folders))`
+        `INSERT INTO folders (name, created_at, position, color)
+         VALUES (?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM folders), ?)`
       )
-      .run(name, now)
+      // New folders take the next colour of the background's palette.
+      .run(name, now, COLOR_NAMES[this.folders().length % 5])
     return this.folder(Number(lastInsertRowid))!
+  }
+
+  /** Change a folder's colour. */
+  setFolderColor(id: number, color: ColorName): Folder | null {
+    this.db.prepare("UPDATE folders SET color = ? WHERE id = ?").run(color, id)
+    return this.folder(id)
   }
 
   renameFolder(id: number, name: string): Folder | null {
