@@ -7,6 +7,7 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 
+import { AnimateSize } from "@/components/animate-size"
 import { FolderIcon, FolderRow } from "@/components/folder-row"
 import { ImagesRow } from "@/components/images-row"
 import { InlineName } from "@/components/inline-name"
@@ -20,8 +21,8 @@ import {
 } from "@/components/ui/action-bar"
 import { Button } from "@/components/ui/button"
 import { formatBytes } from "@/lib/format"
+import { addOurPictures, dropHandlers, reportAdded } from "@/lib/upload"
 import { cn } from "@/lib/utils"
-import { readStamp } from "../../shared/marker.ts"
 import {
   createFolder,
   deleteFolder,
@@ -30,8 +31,6 @@ import {
   type FolderColor,
   listPhotos,
   renameFolder,
-  DuplicateError,
-  storePhoto,
   thumbUrl,
   type Folder,
   type Photo,
@@ -53,6 +52,10 @@ type LibraryProps = {
   children?: React.ReactNode
 }
 
+/** How new content arrives in a panel: a short fade and rise. */
+const ENTER =
+  "animate-in fade-in-0 slide-in-from-bottom-2 duration-300 motion-reduce:animate-none"
+
 const fail = (error: unknown) =>
   toast.error(error instanceof Error ? error.message : String(error))
 
@@ -71,6 +74,21 @@ export function Library({
   /** The photo shown large, by id so it follows renames and moves. */
   const [shownId, setShownId] = React.useState<number | null>(null)
   const shown = photos?.find((photo) => photo.id === shownId) ?? null
+  /** Images holds only pictures that are in no folder. */
+  const loose = photos?.filter((photo) => photo.folderId === null) ?? null
+  const [adding, setAdding] = React.useState(0)
+  const [dropping, setDropping] = React.useState(false)
+  const imagesInput = React.useRef<HTMLInputElement>(null)
+
+  /** Add pictures edited here straight into Images. */
+  const addToImages = async (files: File[]) => {
+    if (files.length === 0) return
+    setAdding(files.length)
+    reportAdded(
+      await addOurPictures(files, null, () => setAdding((count) => count - 1))
+    )
+    onChanged()
+  }
 
   const newFolder = () =>
     onPrompt({
@@ -124,73 +142,103 @@ export function Library({
         {available && (
           <section
             data-testid="images-panel"
-            className="flex flex-col gap-3 rounded-2xl border bg-background/50 p-4 backdrop-blur-[10px] backdrop-grayscale sm:p-5"
+            className={cn(
+              "flex flex-col rounded-2xl border bg-background/50 p-4 backdrop-blur-[10px] backdrop-grayscale transition-colors sm:p-5",
+              dropping && "border-ring bg-input/30"
+            )}
+            // Dropped here, pictures go into Images, not the editor.
+            {...dropHandlers((files) => void addToImages(files), setDropping)}
           >
             <div className="flex items-center gap-2">
               <h2 className="text-sm font-medium">Images</h2>
-              {photos && photos.length > 0 && (
+              {loose && loose.length > 0 && (
                 <span className="text-xs text-muted-foreground tabular-nums">
-                  {photos.length}
+                  {loose.length}
+                </span>
+              )}
+              {adding > 0 && (
+                <span className="ml-auto text-xs text-muted-foreground">
+                  Adding {adding}…
                 </span>
               )}
             </div>
-            {photos === null ? (
-              <p className="text-sm text-muted-foreground">Loading…</p>
-            ) : photos.length === 0 ? null : (
-              <ImagesRow
-                photos={photos}
-                folders={folders ?? []}
-                onSelect={(photo) => setShownId(photo.id)}
+            <AnimateSize>
+              {loose && (
+                <div className={cn("pt-3", ENTER)}>
+                  <ImagesRow
+                    photos={loose}
+                    onSelect={(photo) => setShownId(photo.id)}
+                    onAdd={() => imagesInput.current?.click()}
+                  />
+                </div>
+              )}
+              <input
+                ref={imagesInput}
+                type="file"
+                accept="image/*"
+                multiple
+                className="hidden"
+                data-testid="images-input"
+                onChange={(event) => {
+                  void addToImages([...(event.target.files ?? [])])
+                  event.target.value = ""
+                }}
               />
-            )}
+            </AnimateSize>
           </section>
         )}
         <div
           data-testid="library-panel"
           className="flex flex-col rounded-2xl border bg-background/50 p-4 backdrop-blur-[10px] backdrop-grayscale sm:p-5"
         >
-          {open ? (
-            <FolderView
-              folder={open}
-              onBack={() => setOpenId(null)}
-              onRename={(name) => rename(open, name)}
-              onDelete={() => remove(open)}
-              onChanged={onChanged}
-              onSelect={(photo) => setShownId(photo.id)}
-            />
-          ) : (
-            <section className="flex flex-1 flex-col gap-4">
-              <div className="flex items-center gap-2">
-                <h2 className="text-sm font-medium">Folders</h2>
-                {available && (
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    className="ml-auto size-8"
-                    onClick={newFolder}
-                    aria-label="New folder"
-                    title="New folder"
-                  >
-                    <FolderPlusIcon />
-                  </Button>
-                )}
-              </div>
-              {!available ? (
-                <p className="text-sm text-muted-foreground">
-                  Folders need the Photo Editor server, and this copy of the app
-                  has none.
-                </p>
-              ) : folders === null ? (
-                <p className="text-sm text-muted-foreground">Loading…</p>
-              ) : folders.length === 0 ? null : (
-                <FolderRow
-                  folders={folders}
-                  onOpen={(folder) => setOpenId(folder.id)}
-                  onReorder={onReorder}
+          <AnimateSize>
+            {open ? (
+              <div key={`folder-${open.id}`} className={ENTER}>
+                <FolderView
+                  folder={open}
+                  onBack={() => setOpenId(null)}
+                  onRename={(name) => rename(open, name)}
+                  onDelete={() => remove(open)}
+                  onChanged={onChanged}
+                  onSelect={(photo) => setShownId(photo.id)}
                 />
-              )}
-            </section>
-          )}
+              </div>
+            ) : (
+              <div key="folders" className={ENTER}>
+                <section className="flex flex-1 flex-col gap-4">
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-sm font-medium">Folders</h2>
+                    {available && (
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        className="ml-auto size-8"
+                        onClick={newFolder}
+                        aria-label="New folder"
+                        title="New folder"
+                      >
+                        <FolderPlusIcon />
+                      </Button>
+                    )}
+                  </div>
+                  {!available ? (
+                    <p className="text-sm text-muted-foreground">
+                      Folders need the Photo Editor server, and this copy of the
+                      app has none.
+                    </p>
+                  ) : folders === null ? (
+                    <p className="text-sm text-muted-foreground">Loading…</p>
+                  ) : folders.length === 0 ? null : (
+                    <FolderRow
+                      folders={folders}
+                      onOpen={(folder) => setOpenId(folder.id)}
+                      onReorder={onReorder}
+                    />
+                  )}
+                </section>
+              </div>
+            )}
+          </AnimateSize>
         </div>
         {children}
       </div>
@@ -241,46 +289,15 @@ function FolderView({
     onChanged()
   }
 
-  /**
-   * Add pictures straight into this folder. Only pictures edited here (they
-   * carry Photo Editor's mark, like a download from the editor) are taken,
-   * and only ones not saved yet; the server checks both again.
-   */
+  /** Add pictures edited here straight into this folder. */
   const upload = async (files: File[]) => {
     if (files.length === 0) return
     setUploading(files.length)
-    let added = 0
-    let foreign = 0
-    let duplicates = 0
-    for (const file of files) {
-      try {
-        if (!readStamp(new Uint8Array(await file.arrayBuffer()))) {
-          foreign++
-          continue
-        }
-        await storePhoto(folder.id, file, file.name, true)
-        added++
-      } catch (error) {
-        if (error instanceof DuplicateError) duplicates++
-        else fail(error)
-      } finally {
+    reportAdded(
+      await addOurPictures(files, folder.id, () =>
         setUploading((count) => count - 1)
-      }
-    }
-    if (added > 0)
-      toast.success(added === 1 ? "Added 1 photo" : `Added ${added} photos`)
-    if (foreign > 0)
-      toast.error(
-        foreign === 1
-          ? "Not added: only pictures edited in Photo Editor go into folders. Edit it first."
-          : `${foreign} not added: only pictures edited in Photo Editor go into folders.`
       )
-    if (duplicates > 0)
-      toast.error(
-        duplicates === 1
-          ? "Already saved: a picture is saved only once."
-          : `${duplicates} were already saved: a picture is saved only once.`
-      )
+    )
     changed()
   }
 
@@ -368,24 +385,8 @@ function FolderView({
           "flex flex-1 flex-col rounded-xl transition-colors",
           dropping && "bg-input/30 ring-1 ring-ring"
         )}
-        onDragOver={(event) => {
-          if (!event.dataTransfer.types.includes("Files")) return
-          event.preventDefault()
-          event.stopPropagation()
-          setDropping(true)
-        }}
-        onDragLeave={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node))
-            setDropping(false)
-        }}
-        onDrop={(event) => {
-          if (!event.dataTransfer.types.includes("Files")) return
-          // Dropped here, the files go into this folder, not the editor.
-          event.preventDefault()
-          event.stopPropagation()
-          setDropping(false)
-          void upload([...event.dataTransfer.files])
-        }}
+        // Dropped here, the files go into this folder, not the editor.
+        {...dropHandlers((files) => void upload(files), setDropping)}
       >
         {photos === null ? (
           <p className="text-sm text-muted-foreground">Loading…</p>

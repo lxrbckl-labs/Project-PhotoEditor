@@ -1,5 +1,6 @@
 import * as React from "react"
 
+import { AnimateSize } from "@/components/animate-size"
 import { cn } from "@/lib/utils"
 
 /**
@@ -39,43 +40,60 @@ export function InlineName({
     if (save && name && name !== value) void onSave(name)
   }
 
-  if (editing)
-    return (
-      <input
-        autoFocus
-        aria-label={label}
-        value={draft}
-        maxLength={120}
-        onChange={(event) => setDraft(event.target.value)}
-        onFocus={(event) => event.target.select()}
-        onBlur={() => finish(true)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") finish(true)
-          if (event.key === "Escape") {
-            event.stopPropagation()
-            finish(false)
-          }
-        }}
-        className={cn(
-          "min-w-0 rounded-md bg-input/40 px-1.5 py-0.5 ring-1 ring-ring outline-none",
-          className
-        )}
-      />
-    )
-
+  // The box is as wide as the text in it (an invisible copy of the text
+  // sets the width), and AnimateSize glides between the name and the box,
+  // and as the text grows or shrinks while typing.
   return (
-    <button
-      type="button"
-      onClick={start}
-      title="Tap to rename"
-      aria-label={`${label}: ${value}. Tap to rename`}
-      className={cn(
-        "min-w-0 cursor-text truncate rounded-md px-1.5 py-0.5 text-left outline-none hover:bg-input/40 focus-visible:ring-1 focus-visible:ring-ring",
-        className
+    <AnimateSize axis="width" duration={220} className="min-w-0">
+      {editing ? (
+        <span className="relative inline-grid min-w-0">
+          <span
+            aria-hidden
+            className={cn(
+              "invisible col-start-1 row-start-1 truncate rounded-md px-1.5 py-0.5 whitespace-pre",
+              className
+            )}
+          >
+            {draft || " "}
+            {"\u00a0\u00a0"}
+          </span>
+          <input
+            autoFocus
+            aria-label={label}
+            value={draft}
+            maxLength={120}
+            size={1}
+            onChange={(event) => setDraft(event.target.value)}
+            onFocus={(event) => event.target.select()}
+            onBlur={() => finish(true)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") finish(true)
+              if (event.key === "Escape") {
+                event.stopPropagation()
+                finish(false)
+              }
+            }}
+            className={cn(
+              "col-start-1 row-start-1 w-full min-w-0 rounded-md bg-input/40 px-1.5 py-0.5 ring-1 ring-ring outline-none",
+              className
+            )}
+          />
+        </span>
+      ) : (
+        <button
+          type="button"
+          onClick={start}
+          title="Tap to rename"
+          aria-label={`${label}: ${value}. Tap to rename`}
+          className={cn(
+            "block min-w-0 cursor-text truncate rounded-md px-1.5 py-0.5 text-left outline-none hover:bg-input/40 focus-visible:ring-1 focus-visible:ring-ring",
+            className
+          )}
+          {...rest}
+        >
+          {value}
+        </button>
       )}
-      {...rest}
-    >
-      {value}
-    </button>
+    </AnimateSize>
   )
 }
