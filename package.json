@@ -10,7 +10,8 @@
     "format": "prettier --write \"**/*.{ts,tsx}\"",
     "typecheck": "tsc -b",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "stamp": "node --disable-warning=ExperimentalWarning scripts/stamp.ts"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",
