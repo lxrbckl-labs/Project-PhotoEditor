@@ -322,7 +322,7 @@ function FolderView({
         </div>
         <ActionDivider />
         <div
-          className="flex shrink-0 items-center gap-1.5 px-1.5"
+          className="flex shrink-0 items-center gap-3.5 px-2.5"
           role="radiogroup"
           aria-label="Folder colour"
         >
