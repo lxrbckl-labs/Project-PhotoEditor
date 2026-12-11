@@ -14,6 +14,12 @@ import { toast } from "sonner"
 
 import { FolderIcon, FolderRow } from "@/components/folder-row"
 import type { Prompt } from "@/components/prompt-dialog"
+import {
+  ActionBar,
+  ActionButton,
+  ActionDivider,
+  ActionSpacer,
+} from "@/components/ui/action-bar"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -318,89 +324,86 @@ function FolderView({
 
   return (
     <section className="flex flex-1 flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <Button variant="ghost" size="sm" onClick={onBack}>
-          <ArrowLeftIcon />
-          Folders
-        </Button>
-        <h2 className="truncate text-sm font-medium" data-testid="folder-name">
-          {folder.name}
-        </h2>
-        <span className="text-xs text-muted-foreground">
-          {folder.count} {folder.count === 1 ? "photo" : "photos"}
-        </span>
-        <div className="ml-auto flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={uploading > 0}
-            onClick={() => inputRef.current?.click()}
+      <ActionBar label={`Actions for ${folder.name}`}>
+        <ActionButton
+          icon={<ArrowLeftIcon />}
+          label="Back to folders"
+          iconOnly
+          onClick={onBack}
+        />
+        <ActionDivider />
+        <div className="flex min-w-0 shrink items-center gap-2 px-1.5">
+          <FolderIcon
+            cover={null}
+            count={0}
+            color={folder.color}
+            className="-mx-[33px] -my-[26px] shrink-0 scale-[0.3]"
+          />
+          <h2
+            className="max-w-48 truncate text-sm font-medium"
+            data-testid="folder-name"
           >
-            <ImageUpIcon />
-            {uploading > 0 ? `Adding ${uploading}…` : "Add photos"}
-          </Button>
-          {photos && photos.length > 0 && (
-            <Button
-              size="sm"
+            {folder.name}
+          </h2>
+          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+            {folder.count}
+          </span>
+        </div>
+        <ActionDivider />
+        <div
+          className="flex shrink-0 items-center gap-1.5 px-1.5"
+          role="radiogroup"
+          aria-label="Folder colour"
+        >
+          {(Object.keys(FOLDER_COLORS) as FolderColor[]).map((color) => (
+            <button
+              key={color}
+              type="button"
+              role="radio"
+              aria-checked={folder.color === color}
+              aria-label={FOLDER_COLORS[color].label}
+              title={FOLDER_COLORS[color].label}
+              onClick={() => void recolor(color)}
+              className={cn(
+                "size-4 rounded-full transition-transform outline-none hover:scale-125 focus-visible:ring-2 focus-visible:ring-ring",
+                folder.color === color &&
+                  "ring-2 ring-foreground ring-offset-2 ring-offset-background"
+              )}
+              style={{
+                background: `linear-gradient(to bottom, ${FOLDER_COLORS[color].front[0]}, ${FOLDER_COLORS[color].front[1]})`,
+              }}
+              data-testid={`color-${color}`}
+            />
+          ))}
+        </div>
+        <ActionSpacer />
+        <ActionDivider />
+        <ActionButton
+          icon={<ImageUpIcon />}
+          label={uploading > 0 ? `Adding ${uploading}…` : "Add photos"}
+          disabled={uploading > 0}
+          onClick={() => inputRef.current?.click()}
+        />
+        <ActionButton icon={<PencilIcon />} label="Rename" onClick={onRename} />
+        <ActionButton
+          icon={<Trash2Icon />}
+          label="Delete"
+          tone="danger"
+          onClick={onDelete}
+        />
+        {photos && photos.length > 0 && (
+          <>
+            <ActionDivider />
+            <ActionButton
+              icon={<SparklesIcon />}
+              label={opening ? "Opening…" : "Open all in editor"}
+              primary
               disabled={opening}
               onClick={() => openInEditor(photos)}
-            >
-              <SparklesIcon />
-              {opening ? "Opening…" : "Open all in editor"}
-            </Button>
-          )}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="Folder options">
-                <MoreHorizontalIcon />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={onRename}>
-                <PencilIcon />
-                Rename folder
-              </DropdownMenuItem>
-              <DropdownMenuItem variant="destructive" onSelect={onDelete}>
-                <Trash2Icon />
-                Delete folder
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      </div>
-
-      <div
-        className="flex items-center gap-3"
-        role="radiogroup"
-        aria-label="Folder colour"
-      >
-        <FolderIcon
-          cover={folder.cover}
-          count={folder.count}
-          color={folder.color}
-          className="-my-5 -mr-11 origin-left scale-50"
-        />
-        {(Object.keys(FOLDER_COLORS) as FolderColor[]).map((color) => (
-          <button
-            key={color}
-            type="button"
-            role="radio"
-            aria-checked={folder.color === color}
-            aria-label={FOLDER_COLORS[color].label}
-            title={FOLDER_COLORS[color].label}
-            onClick={() => void recolor(color)}
-            className={cn(
-              "size-6 rounded-full transition-transform outline-none hover:scale-110 focus-visible:ring-2 focus-visible:ring-ring",
-              folder.color === color &&
-                "ring-2 ring-foreground ring-offset-2 ring-offset-background"
-            )}
-            style={{
-              background: `linear-gradient(to bottom, ${FOLDER_COLORS[color].front[0]}, ${FOLDER_COLORS[color].front[1]})`,
-            }}
-            data-testid={`color-${color}`}
-          />
-        ))}
-      </div>
+            />
+          </>
+        )}
+      </ActionBar>
 
       {photos === null ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
