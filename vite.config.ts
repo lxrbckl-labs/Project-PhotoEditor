@@ -5,6 +5,40 @@ import tailwindcss from "@tailwindcss/vite"
 import react from "@vitejs/plugin-react"
 import { defineConfig, type Plugin } from "vite"
 
+import { backupScheduler, handleApi } from "./server/api.ts"
+import { Library } from "./server/library.ts"
+
+/**
+ * Dev only: the photo library API at /api, kept in ./data/photoeditor.db
+ * (or $DATA_DIR). The production server mounts the same handler.
+ */
+function libraryApi(): Plugin {
+  return {
+    name: "photoeditor-library-api",
+    apply: "serve",
+    configureServer(server) {
+      const dataDir =
+        process.env.DATA_DIR ?? resolve(import.meta.dirname, "data")
+      const library = new Library(join(dataDir, "photoeditor.db"))
+      const backup = backupScheduler(
+        library,
+        (process.env.BACKUP_DIRS ?? "")
+          .split(":")
+          .filter(Boolean)
+          .map((dir) => join(dir, "photoeditor.db"))
+      )
+      server.httpServer?.on("close", () => {
+        backup.flush()
+        library.close()
+      })
+      server.middlewares.use("/api", (req, res) => {
+        req.url = `/api${req.url ?? ""}`
+        void handleApi(library, req, res, backup.schedule)
+      })
+    },
+  }
+}
+
 /**
  * Dev only: POST /__save?name=<file> writes the body into ~/Downloads.
  *
@@ -59,7 +93,7 @@ function saveToDownloads(): Plugin {
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), tailwindcss(), saveToDownloads()],
+  plugins: [react(), tailwindcss(), saveToDownloads(), libraryApi()],
   // Listen on the local network too, and accept the Mac's .local name.
   server: { host: true, allowedHosts: [".local"] },
   preview: { host: true, allowedHosts: [".local"] },

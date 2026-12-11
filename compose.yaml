@@ -5,6 +5,10 @@
 #
 # Caddy on the host reverse proxies to 127.0.0.1:${PHOTOEDITOR_PORT}. To try a
 # local build instead of the published image: docker compose up -d --build
+#
+# The photo library is one SQLite file in ${PHOTOEDITOR_DATA}. A short while
+# after every change the app writes a full copy into ${PHOTOEDITOR_BACKUP}, so
+# point the two at different drives (on the mini: one on each NVMe).
 services:
   photoeditor:
     image: lxrbckl/project-photoeditor:main
@@ -16,6 +20,11 @@ services:
     read_only: true
     tmpfs:
       - /tmp
+    environment:
+      BACKUP_DIRS: /backup
+    volumes:
+      - ${PHOTOEDITOR_DATA:-./data}:/data
+      - ${PHOTOEDITOR_BACKUP:-./backup}:/backup
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     labels:

@@ -90,18 +90,16 @@ export function exportName(item: Item, format: Format): string {
 }
 
 /**
- * Render every item at full resolution in `format` and pack them into one zip.
- * Photos are decoded one at a time. `onProgress` gets the number finished.
+ * Render every item at full resolution in `format`, one at a time so memory
+ * stays flat, and hand each result to `onEach` as it is ready.
  */
-export async function exportAll(
+export async function renderEach(
   items: Item[],
   format: Format,
-  onProgress: (done: number) => void
-): Promise<Blob> {
+  onEach: (item: Item, data: Blob, index: number) => Promise<void> | void
+): Promise<void> {
   const renderer = new Renderer(document.createElement("canvas"))
   try {
-    const names = uniqueNames(items.map((item) => exportName(item, format)))
-    const entries = []
     for (const [index, item] of items.entries()) {
       const bitmap = await loadImage(item.file)
       try {
@@ -115,11 +113,27 @@ export async function exportAll(
         toPixels(item.crop, item.size),
         format
       )
-      entries.push({ name: names[index], data })
-      onProgress(index + 1)
+      await onEach(item, data, index)
     }
-    return await zip(entries)
   } finally {
     renderer.destroy()
   }
+}
+
+/**
+ * Render every item at full resolution in `format` and pack them into one zip.
+ * `onProgress` gets the number finished.
+ */
+export async function exportAll(
+  items: Item[],
+  format: Format,
+  onProgress: (done: number) => void
+): Promise<Blob> {
+  const names = uniqueNames(items.map((item) => exportName(item, format)))
+  const entries: { name: string; data: Blob }[] = []
+  await renderEach(items, format, (_item, data, index) => {
+    entries.push({ name: names[index], data })
+    onProgress(index + 1)
+  })
+  return await zip(entries)
 }

@@ -4,10 +4,26 @@ import { toast } from "sonner"
 import { Dropzone } from "@/components/dropzone"
 import { Editor, type Patch } from "@/components/editor"
 import { Filmstrip } from "@/components/filmstrip"
+import { Library } from "@/components/library"
+import { PromptDialog, type Prompt } from "@/components/prompt-dialog"
+import { Button } from "@/components/ui/button"
 import { Toaster } from "@/components/ui/sonner"
 import { clampQuality, formatFor } from "@/lib/format"
 import { download, loadImage } from "@/lib/image"
-import { createItem, exportAll, restoreItem, type Item } from "@/lib/items"
+import {
+  createItem,
+  exportAll,
+  exportName,
+  renderEach,
+  restoreItem,
+  type Item,
+} from "@/lib/items"
+import {
+  createFolder,
+  listFolders,
+  storePhoto,
+  type Folder,
+} from "@/lib/library"
 import { loadSession, saveSession, toStored } from "@/lib/session"
 
 const QUALITY_KEY = "nightglow.quality"
@@ -35,6 +51,27 @@ export function App() {
   const [applyAll, setApplyAll] = React.useState(false)
   const [savingAll, setSavingAll] = React.useState<number | null>(null)
   const [quality, setQuality] = React.useState(storedQuality)
+  /** Which screen shows while photos are open. With none open it is home. */
+  const [view, setView] = React.useState<"editor" | "library">("editor")
+  /** The library's folders, null while loading. */
+  const [folders, setFolders] = React.useState<Folder[] | null>(null)
+  /** False when the server has no library, as on the plain static build. */
+  const [libraryUp, setLibraryUp] = React.useState(true)
+  const [storing, setStoring] = React.useState<number | null>(null)
+  const [prompt, setPrompt] = React.useState<Prompt | null>(null)
+
+  const refreshFolders = React.useCallback(() => {
+    listFolders()
+      .then((list) => {
+        setFolders(list)
+        setLibraryUp(true)
+      })
+      .catch(() => {
+        setFolders([])
+        setLibraryUp(false)
+      })
+  }, [])
+  React.useEffect(refreshFolders, [refreshFolders])
 
   // Remember the Quality slider between visits.
   React.useEffect(() => {
@@ -97,13 +134,15 @@ export function App() {
   const selectedFile = selected?.file ?? null
 
   /** Add photos to the batch, one at a time so memory stays flat. */
-  const add = React.useCallback(async (files: File[]) => {
+  const add = React.useCallback(async (files: File[], glowOff = false) => {
     if (files.length === 0) return
+    setView("editor")
     setOpening((count) => count + files.length)
     let failed = 0
     for (const file of files) {
       try {
-        const item = await createItem(file)
+        const created = await createItem(file)
+        const item = glowOff ? { ...created, enabled: false } : created
         setItems((list) => [...list, item])
         setSelectedId((id) => id ?? item.id)
       } catch {
@@ -161,6 +200,62 @@ export function App() {
     } finally {
       setSavingAll(null)
     }
+  }
+
+  /** Photos from a folder. Ones saved with a look open with the glow off. */
+  const openStored = async (photos: { file: File; edited: boolean }[]) => {
+    await add(
+      photos.filter((photo) => photo.edited).map((photo) => photo.file),
+      true
+    )
+    await add(
+      photos.filter((photo) => !photo.edited).map((photo) => photo.file)
+    )
+  }
+
+  /** Render the selected photo, or all of them, into a folder. */
+  const storeInto = async (folder: Folder, all: boolean) => {
+    const list = all ? items : items.filter((item) => item.id === selectedId)
+    if (storing !== null || list.length === 0) return
+    const format = formatFor(quality)
+    setStoring(0)
+    try {
+      await renderEach(list, format, async (item, data, index) => {
+        await storePhoto(
+          folder.id,
+          data,
+          exportName(item, format),
+          item.enabled
+        )
+        setStoring(index + 1)
+      })
+      toast.success(
+        `Saved ${list.length === 1 ? "to" : `${list.length} photos to`} ${folder.name}`
+      )
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error))
+    } finally {
+      setStoring(null)
+      refreshFolders()
+    }
+  }
+
+  const store = (folder: Folder | null, all: boolean) => {
+    if (folder) return void storeInto(folder, all)
+    setPrompt({
+      title: "New folder",
+      initial: "",
+      placeholder: "e.g. Friday post",
+      confirm: all ? "Create and save all" : "Create and save",
+      onConfirm: async (name) => {
+        try {
+          const created = await createFolder(name)
+          void storeInto(created, all)
+        } catch (error) {
+          toast.error(error instanceof Error ? error.message : String(error))
+        }
+      },
+    })
   }
 
   // Decode the selected photo, and let go of the one shown before.
@@ -225,14 +320,32 @@ export function App() {
       <header className="flex items-center gap-2 border-b px-4 py-3">
         <span className="size-2.5 rounded-full bg-orange-400 shadow-[0_0_10px_2px_rgba(251,146,60,0.7)]" />
         <h1 className="text-sm font-medium tracking-tight">Photo Editor</h1>
-        {opening > 0 && (
-          <span className="ml-auto text-xs text-muted-foreground">
-            Opening {opening} {opening === 1 ? "photo" : "photos"}…
-          </span>
-        )}
+        <div className="ml-auto flex items-center gap-3">
+          {opening > 0 && (
+            <span className="text-xs text-muted-foreground">
+              Opening {opening} {opening === 1 ? "photo" : "photos"}…
+            </span>
+          )}
+          {selected && (
+            <Button
+              variant="ghost"
+              size="sm"
+              data-testid="switch-view"
+              onClick={() =>
+                setView((current) =>
+                  current === "editor" ? "library" : "editor"
+                )
+              }
+            >
+              {view === "editor"
+                ? "Folders"
+                : `Back to editor (${items.length})`}
+            </Button>
+          )}
+        </div>
       </header>
 
-      {selected ? (
+      {selected && view === "editor" ? (
         <>
           <Editor
             key={selected.id}
@@ -246,6 +359,9 @@ export function App() {
             onQuality={setQuality}
             savingAll={savingAll}
             onSaveAll={saveAll}
+            folders={libraryUp ? folders : null}
+            storing={storing}
+            onStore={store}
           />
           <Filmstrip
             items={items}
@@ -256,7 +372,17 @@ export function App() {
           />
         </>
       ) : (
-        <Dropzone active={dragging} busy={opening > 0} onPick={pick} />
+        <Library
+          folders={folders}
+          available={libraryUp}
+          onChanged={refreshFolders}
+          onOpen={(photos) => void openStored(photos)}
+          onPrompt={setPrompt}
+        >
+          {!selected && (
+            <Dropzone active={dragging} busy={opening > 0} onPick={pick} />
+          )}
+        </Library>
       )}
 
       {selected && dragging && (
@@ -277,6 +403,7 @@ export function App() {
           event.target.value = ""
         }}
       />
+      <PromptDialog prompt={prompt} onClose={() => setPrompt(null)} />
       <Toaster position="top-center" />
     </div>
   )

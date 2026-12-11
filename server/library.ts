@@ -1,0 +1,226 @@
+import { mkdirSync, renameSync, rmSync } from "node:fs"
+import { dirname, join } from "node:path"
+import { DatabaseSync } from "node:sqlite"
+
+/**
+ * The photo library: folders of saved photos in one SQLite file. Photos are
+ * stored inside the database with a small thumbnail each, so the whole
+ * library is a single file that is easy to copy somewhere safe.
+ */
+
+export type Folder = {
+  id: number
+  name: string
+  createdAt: number
+  count: number
+  /** Id of the newest photo, shown as the folder's cover, or null when empty. */
+  cover: number | null
+}
+
+export type Photo = {
+  id: number
+  folderId: number
+  name: string
+  type: string
+  bytes: number
+  /** True when it was saved from the editor with a look applied. */
+  edited: boolean
+  createdAt: number
+}
+
+export type NewPhoto = {
+  name: string
+  type: string
+  data: Uint8Array
+  thumb: Uint8Array
+  edited: boolean
+}
+
+/** Longest name we keep for a folder or photo. */
+export const MAX_NAME = 120
+
+/** A name trimmed and cut to length, or null when nothing is left. */
+export function cleanName(raw: unknown): string | null {
+  if (typeof raw !== "string") return null
+  // eslint-disable-next-line no-control-regex -- stripping them is the point
+  const name = raw.replace(/[\u0000-\u001f\u007f]/g, "").trim()
+  return name ? name.slice(0, MAX_NAME) : null
+}
+
+type PhotoRow = {
+  id: number
+  folder_id: number
+  name: string
+  type: string
+  bytes: number
+  edited: number
+  created_at: number
+}
+
+function toPhoto(row: PhotoRow): Photo {
+  return {
+    id: row.id,
+    folderId: row.folder_id,
+    name: row.name,
+    type: row.type,
+    bytes: row.bytes,
+    edited: row.edited === 1,
+    createdAt: row.created_at,
+  }
+}
+
+export class Library {
+  readonly db: DatabaseSync
+
+  constructor(path: string) {
+    if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true })
+    this.db = new DatabaseSync(path)
+    this.db.exec(`
+      PRAGMA journal_mode = WAL;
+      PRAGMA foreign_keys = ON;
+      CREATE TABLE IF NOT EXISTS folders (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS photos (
+        id INTEGER PRIMARY KEY,
+        folder_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        type TEXT NOT NULL,
+        bytes INTEGER NOT NULL,
+        edited INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        data BLOB NOT NULL,
+        thumb BLOB NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS photos_folder ON photos(folder_id, id);
+    `)
+  }
+
+  close() {
+    this.db.close()
+  }
+
+  folders(): Folder[] {
+    const rows = this.db
+      .prepare(
+        `SELECT f.id, f.name, f.created_at AS createdAt,
+                COUNT(p.id) AS count, MAX(p.id) AS cover
+         FROM folders f LEFT JOIN photos p ON p.folder_id = f.id
+         GROUP BY f.id ORDER BY f.name COLLATE NOCASE, f.id`
+      )
+      .all() as Folder[]
+    return rows.map((row) => ({ ...row }))
+  }
+
+  folder(id: number): Folder | null {
+    return this.folders().find((folder) => folder.id === id) ?? null
+  }
+
+  createFolder(name: string, now = Date.now()): Folder {
+    const { lastInsertRowid } = this.db
+      .prepare("INSERT INTO folders (name, created_at) VALUES (?, ?)")
+      .run(name, now)
+    return this.folder(Number(lastInsertRowid))!
+  }
+
+  renameFolder(id: number, name: string): Folder | null {
+    this.db.prepare("UPDATE folders SET name = ? WHERE id = ?").run(name, id)
+    return this.folder(id)
+  }
+
+  /** Delete a folder and every photo in it. False if there was no such folder. */
+  deleteFolder(id: number): boolean {
+    return (
+      this.db.prepare("DELETE FROM folders WHERE id = ?").run(id).changes > 0
+    )
+  }
+
+  photos(folderId: number): Photo[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, folder_id, name, type, bytes, edited, created_at
+         FROM photos WHERE folder_id = ? ORDER BY id DESC`
+      )
+      .all(folderId) as PhotoRow[]
+    return rows.map(toPhoto)
+  }
+
+  photo(id: number): Photo | null {
+    const row = this.db
+      .prepare(
+        `SELECT id, folder_id, name, type, bytes, edited, created_at
+         FROM photos WHERE id = ?`
+      )
+      .get(id) as PhotoRow | undefined
+    return row ? toPhoto(row) : null
+  }
+
+  addPhoto(folderId: number, photo: NewPhoto, now = Date.now()): Photo {
+    const { lastInsertRowid } = this.db
+      .prepare(
+        `INSERT INTO photos
+           (folder_id, name, type, bytes, edited, created_at, data, thumb)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        folderId,
+        photo.name,
+        photo.type,
+        photo.data.byteLength,
+        photo.edited ? 1 : 0,
+        now,
+        photo.data,
+        photo.thumb
+      )
+    return this.photo(Number(lastInsertRowid))!
+  }
+
+  /** The photo's file or thumbnail bytes, or null if it is gone. */
+  bytes(id: number, which: "data" | "thumb"): Uint8Array | null {
+    const column = which === "data" ? "data" : "thumb"
+    const row = this.db
+      .prepare(`SELECT ${column} AS bytes FROM photos WHERE id = ?`)
+      .get(id) as { bytes: Uint8Array } | undefined
+    return row?.bytes ?? null
+  }
+
+  /** Rename a photo or move it to another folder. */
+  updatePhoto(
+    id: number,
+    change: { name?: string; folderId?: number }
+  ): Photo | null {
+    if (change.name !== undefined)
+      this.db
+        .prepare("UPDATE photos SET name = ? WHERE id = ?")
+        .run(change.name, id)
+    if (change.folderId !== undefined)
+      this.db
+        .prepare("UPDATE photos SET folder_id = ? WHERE id = ?")
+        .run(change.folderId, id)
+    return this.photo(id)
+  }
+
+  deletePhoto(id: number): boolean {
+    return (
+      this.db.prepare("DELETE FROM photos WHERE id = ?").run(id).changes > 0
+    )
+  }
+
+  /**
+   * Write a consistent copy of the whole library to `path`, replacing any
+   * copy already there. The copy is written beside it first and then moved
+   * into place, so a crash never leaves a half written backup.
+   */
+  backupTo(path: string) {
+    mkdirSync(dirname(path), { recursive: true })
+    const temp = join(dirname(path), `.${Date.now()}.tmp.db`)
+    try {
+      this.db.prepare("VACUUM INTO ?").run(temp)
+      renameSync(temp, path)
+    } finally {
+      rmSync(temp, { force: true })
+    }
+  }
+}

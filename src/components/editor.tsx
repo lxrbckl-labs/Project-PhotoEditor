@@ -1,9 +1,23 @@
 import * as React from "react"
-import { DownloadIcon, FolderDownIcon, ShuffleIcon } from "lucide-react"
+import {
+  DownloadIcon,
+  FolderDownIcon,
+  FolderPlusIcon,
+  FolderUpIcon,
+  ShuffleIcon,
+} from "lucide-react"
 import { toast } from "sonner"
 
 import { CropOverlay } from "@/components/crop-overlay"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Label } from "@/components/ui/label"
 import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
@@ -12,6 +26,7 @@ import { fitRatio, toPixels, type Size } from "@/lib/crop"
 import { formatBytes, formatFor, MAX_QUALITY, MIN_QUALITY } from "@/lib/format"
 import { download } from "@/lib/image"
 import { exportName, RATIOS, type Item } from "@/lib/items"
+import type { Folder } from "@/lib/library"
 import { randomLook } from "@/lib/look"
 import { Renderer } from "@/lib/renderer"
 
@@ -35,6 +50,15 @@ type EditorProps = {
   /** Progress of a running "download all", or null when idle. */
   savingAll: number | null
   onSaveAll: () => void
+  /** The library's folders, or null when there is no library here. */
+  folders: Folder[] | null
+  /** Progress of a running "save to folder", or null when idle. */
+  storing: number | null
+  /**
+   * Save this photo, or every photo when `all` is true, into `folder`, or
+   * into a new folder when it is null.
+   */
+  onStore: (folder: Folder | null, all: boolean) => void
 }
 
 /** Largest size at which the photo fits the space, keeping its shape. */
@@ -57,6 +81,9 @@ export function Editor({
   onQuality,
   savingAll,
   onSaveAll,
+  folders,
+  storing,
+  onStore,
 }: EditorProps) {
   const image = item.size
   const stageRef = React.useRef<HTMLDivElement>(null)
@@ -308,6 +335,48 @@ export function Editor({
           >
             {pixels.w} × {pixels.h}
           </span>
+          {folders !== null && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={storing !== null || !bitmap}
+                  data-testid="save-to-folder"
+                >
+                  <FolderUpIcon />
+                  {storing === null
+                    ? "Save to folder"
+                    : `Saving ${storing}${many ? ` of ${count}` : ""}…`}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-56">
+                {(many ? [false, true] : [false]).map((all) => (
+                  <React.Fragment key={String(all)}>
+                    {all && <DropdownMenuSeparator />}
+                    <DropdownMenuLabel>
+                      {all ? `All ${count} photos to` : "This photo to"}
+                    </DropdownMenuLabel>
+                    {folders.map((folder) => (
+                      <DropdownMenuItem
+                        key={folder.id}
+                        onSelect={() => onStore(folder, all)}
+                      >
+                        <span className="truncate">{folder.name}</span>
+                        <span className="ml-auto text-xs text-muted-foreground tabular-nums">
+                          {folder.count}
+                        </span>
+                      </DropdownMenuItem>
+                    ))}
+                    <DropdownMenuItem onSelect={() => onStore(null, all)}>
+                      <FolderPlusIcon />
+                      New folder…
+                    </DropdownMenuItem>
+                  </React.Fragment>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           <Button
             variant={many ? "outline" : "default"}
             size="sm"
