@@ -1,19 +1,7 @@
 import * as React from "react"
-import {
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  MoreHorizontalIcon,
-  PencilIcon,
-  Trash2Icon,
-} from "lucide-react"
+import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import {
   FOLDER_COLORS,
   thumbUrl,
@@ -25,8 +13,6 @@ import { cn } from "@/lib/utils"
 type FolderRowProps = {
   folders: Folder[]
   onOpen: (folder: Folder) => void
-  onRename: (folder: Folder) => void
-  onDelete: (folder: Folder) => void
   /** The folders' new order after a drag, every id once. */
   onReorder: (ids: number[]) => void
 }
@@ -54,13 +40,7 @@ type Drag = {
  * Press and hold a folder to pick it up, then drag it to a new place: that
  * is the only way folders are ordered. Folders never go inside each other.
  */
-export function FolderRow({
-  folders,
-  onOpen,
-  onRename,
-  onDelete,
-  onReorder,
-}: FolderRowProps) {
+export function FolderRow({ folders, onOpen, onReorder }: FolderRowProps) {
   const rowRef = React.useRef<HTMLDivElement>(null)
   const tiles = React.useRef(new Map<number, HTMLDivElement>())
   const [more, setMore] = React.useState({ left: false, right: false })
@@ -306,8 +286,6 @@ export function FolderRow({
                 dragging={drag !== null}
                 pressHandlers={handlers(folder)}
                 onOpen={() => onOpen(folder)}
-                onRename={() => onRename(folder)}
-                onDelete={() => onDelete(folder)}
               />
             </div>
           )
@@ -349,8 +327,6 @@ function FolderTile({
   dragging,
   pressHandlers,
   onOpen,
-  onRename,
-  onDelete,
 }: {
   folder: Folder
   /** True while this folder is picked up. */
@@ -359,8 +335,6 @@ function FolderTile({
   dragging: boolean
   pressHandlers: React.HTMLAttributes<HTMLElement>
   onOpen: () => void
-  onRename: () => void
-  onDelete: () => void
 }) {
   return (
     <div
@@ -393,28 +367,6 @@ function FolderTile({
           {folder.count} {folder.count === 1 ? "photo" : "photos"}
         </span>
       </button>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="secondary"
-            size="icon"
-            className="absolute top-0 right-1 size-6 rounded-full opacity-0 group-hover/tile:opacity-100 group-[.is-open]/tile:opacity-0 focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-80"
-            aria-label={`More for ${folder.name}`}
-          >
-            <MoreHorizontalIcon />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={onRename}>
-            <PencilIcon />
-            Rename
-          </DropdownMenuItem>
-          <DropdownMenuItem variant="destructive" onSelect={onDelete}>
-            <Trash2Icon />
-            Delete
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
     </div>
   )
 }

@@ -175,8 +175,6 @@ export function Library({
                 <FolderRow
                   folders={folders}
                   onOpen={(folder) => setOpenId(folder.id)}
-                  onRename={rename}
-                  onDelete={remove}
                   onReorder={onReorder}
                 />
               )}
