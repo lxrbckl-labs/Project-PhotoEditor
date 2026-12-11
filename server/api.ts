@@ -1,11 +1,46 @@
 import type { IncomingMessage, ServerResponse } from "node:http"
 
-import { cleanName, isColor, type Library } from "./library.ts"
+import {
+  checkPassword,
+  cleanUsername,
+  hashPassword,
+  Lockout,
+  MIN_PASSWORD,
+  newSession,
+  sameOrigin,
+  SESSION_DAYS,
+  sessionCookie,
+  sessionSecret,
+  tokenFor,
+} from "./auth.ts"
+import {
+  cleanName,
+  cleanSettings,
+  isColor,
+  type Library,
+  type User,
+  type UserLibrary,
+} from "./library.ts"
 import { readStamp } from "../shared/marker.ts"
 
 /**
  * The library's HTTP API, mounted at /api by both the dev server and the
- * production server.
+ * production server. Everything but /api/auth needs a signed-in person,
+ * and only ever sees that person's folders and photos.
+ *
+ *   GET    /api/auth                         {user | null, canSignUp}
+ *   POST   /api/auth/signup  {username, password, displayName?}  make an
+ *                                            account and sign in (403 when
+ *                                            sign-up is closed, 409 taken)
+ *   POST   /api/auth/login   {username, password}  sign in (401 wrong,
+ *                                            429 locked out for a while)
+ *   POST   /api/auth/logout                  sign out
+ *   GET    /api/me                           the signed-in person
+ *   PATCH  /api/me  {displayName?, settings?}  change them
+ *   PUT    /api/me/password  {current, next}  change the password; signs
+ *                                            out everywhere else
+ *   GET    /api/me/avatar                    the profile photo
+ *   PUT    /api/me/avatar    (image body)    set it; DELETE clears it
  *
  *   GET    /api/folders                      list folders
  *   POST   /api/folders          {name}      create a folder
@@ -106,7 +141,7 @@ function imageType(raw: string): string {
 
 /** Save the photo in a multipart request, into `folderId` or the queue. */
 async function savePhoto(
-  library: Library,
+  library: UserLibrary,
   req: IncomingMessage,
   folderId: number | null
 ) {
@@ -140,12 +175,60 @@ async function savePhoto(
 }
 
 /** A folder id from a request, or null for the queue. */
-function folderIdFrom(library: Library, raw: unknown): number | null {
+function folderIdFrom(library: UserLibrary, raw: unknown): number | null {
   if (raw === null || raw === undefined || raw === "") return null
   const id = Number(raw)
   if (!Number.isInteger(id) || !library.folder(id))
     throw new HttpError(400, "No such folder.")
   return id
+}
+
+export type ApiOptions = {
+  /**
+   * Who may make an account: "open" lets anyone; "first-only" (the
+   * default) lets only the very first account be made, then closes.
+   */
+  signup?: "open" | "first-only"
+  /** Counts wrong passwords; share one per server. */
+  lockout?: Lockout
+}
+
+const sharedLockout = new Lockout()
+
+/** The client's address, as Caddy or the socket reports it. */
+function address(req: IncomingMessage): string {
+  const forwarded = req.headers["x-forwarded-for"]
+  const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)
+    ?.split(",")[0]
+    ?.trim()
+  return first || req.socket.remoteAddress || "unknown"
+}
+
+/** A password from a request, long enough to accept. */
+function password(raw: unknown): string {
+  if (typeof raw !== "string" || raw.length < MIN_PASSWORD)
+    throw new HttpError(
+      400,
+      `Use a password of at least ${MIN_PASSWORD} characters.`
+    )
+  if (raw.length > 512) throw new HttpError(400, "That password is too long.")
+  return raw
+}
+
+/** Sign this browser in as `user`: a new session and its cookie. */
+function signIn(
+  library: Library,
+  req: IncomingMessage,
+  res: ServerResponse,
+  user: User
+) {
+  const { secret, token } = newSession()
+  library.createSession(
+    user.id,
+    token,
+    Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000
+  )
+  res.setHeader("Set-Cookie", sessionCookie(req, secret))
 }
 
 /**
@@ -156,19 +239,187 @@ export async function handleApi(
   library: Library,
   req: IncomingMessage,
   res: ServerResponse,
-  onChange: () => void = () => {}
+  onChange: () => void = () => {},
+  options: ApiOptions = {}
 ): Promise<void> {
   const url = new URL(req.url ?? "/", "http://localhost")
   const path = url.pathname.replace(/^\/api/, "").replace(/\/+$/, "")
   const parts = path.split("/").filter(Boolean)
   const method = req.method ?? "GET"
-  const id = Number(parts[1])
+  const lockout = options.lockout ?? sharedLockout
   const changed = (status: number, value?: unknown) => {
     onChange()
     send(res, status, value)
   }
 
   try {
+    // Changes only from this site's own pages.
+    if (method !== "GET" && method !== "HEAD" && !sameOrigin(req))
+      throw new HttpError(403, "Not from this site.")
+
+    const secret = sessionSecret(req)
+    const user = secret ? library.sessionUser(tokenFor(secret)) : null
+    const canSignUp = options.signup === "open" || library.userCount() === 0
+
+    if (parts[0] === "auth") {
+      if (parts.length === 1 && method === "GET")
+        return send(res, 200, { user, canSignUp })
+      if (parts[1] === "signup" && method === "POST") {
+        if (!canSignUp)
+          throw new HttpError(403, "New accounts are closed on this server.")
+        const body = await readJson(req)
+        const username = cleanUsername(body.username)
+        if (!username)
+          throw new HttpError(
+            400,
+            "Pick a username of 3 to 32 letters, digits, dots, dashes or underscores."
+          )
+        const created = library.createUser(
+          username,
+          await hashPassword(password(body.password)),
+          cleanName(body.displayName) ?? username
+        )
+        if (!created) throw new HttpError(409, "That username is taken.")
+        signIn(library, req, res, created)
+        return changed(201, created)
+      }
+      if (parts[1] === "login" && method === "POST") {
+        const body = await readJson(req)
+        const username =
+          typeof body.username === "string"
+            ? body.username.trim().toLowerCase()
+            : ""
+        const keys = [`user:${username}`, `ip:${address(req)}`]
+        const wait = Math.max(...keys.map((key) => lockout.wait(key)))
+        if (wait > 0) {
+          res.setHeader("Retry-After", String(Math.ceil(wait / 1000)))
+          throw new HttpError(
+            429,
+            `Too many wrong passwords. Try again in ${Math.ceil(wait / 60000)} minutes.`
+          )
+        }
+        const found = library.login(username)
+        const ok =
+          found !== null &&
+          typeof body.password === "string" &&
+          (await checkPassword(body.password, found.password))
+        if (!ok || !found) {
+          keys.forEach((key) => lockout.fail(key))
+          throw new HttpError(401, "Wrong username or password.")
+        }
+        keys.forEach((key) => lockout.succeed(key))
+        library.pruneSessions()
+        signIn(library, req, res, found.user)
+        return send(res, 200, found.user)
+      }
+      if (parts[1] === "logout" && method === "POST") {
+        if (secret) library.deleteSession(tokenFor(secret))
+        res.setHeader("Set-Cookie", sessionCookie(req, null))
+        return send(res, 204)
+      }
+      throw new HttpError(404, "Not found.")
+    }
+
+    if (!user) throw new HttpError(401, "Sign in first.")
+
+    if (parts[0] === "me") {
+      if (parts.length === 1) {
+        if (method === "GET") return send(res, 200, user)
+        if (method === "PATCH") {
+          const body = await readJson(req)
+          return changed(
+            200,
+            library.updateUser(user.id, {
+              displayName:
+                body.displayName === undefined
+                  ? undefined
+                  : name(body.displayName),
+              settings:
+                body.settings === undefined
+                  ? undefined
+                  : cleanSettings({
+                      ...user.settings,
+                      ...(body.settings as object),
+                    }),
+            })
+          )
+        }
+      }
+      if (parts[1] === "password" && method === "PUT") {
+        const body = await readJson(req)
+        const found = library.login(user.username)
+        if (
+          !found ||
+          typeof body.current !== "string" ||
+          !(await checkPassword(body.current, found.password))
+        )
+          throw new HttpError(401, "Your current password is not right.")
+        library.setPassword(user.id, await hashPassword(password(body.next)))
+        library.deleteSessionsFor(user.id, tokenFor(secret!))
+        return changed(204)
+      }
+      if (parts[1] === "avatar") {
+        if (method === "GET" || method === "HEAD") {
+          const avatar = library.avatar(user.id)
+          if (!avatar) throw new HttpError(404, "No profile photo.")
+          res.statusCode = 200
+          res.setHeader("Content-Type", imageType(avatar.type))
+          res.setHeader("X-Content-Type-Options", "nosniff")
+          // The app asks with ?v=<when it changed>, so it can be kept.
+          res.setHeader("Cache-Control", "private, max-age=31536000, immutable")
+          res.end(method === "HEAD" ? undefined : avatar.data)
+          return
+        }
+        if (method === "PUT") {
+          const type = imageType(String(req.headers["content-type"] ?? ""))
+          if (type === "application/octet-stream")
+            throw new HttpError(400, "A profile photo must be an image.")
+          const data = new Uint8Array(await readBody(req))
+          if (data.byteLength === 0 || data.byteLength > 5 * 1024 * 1024)
+            throw new HttpError(413, "That profile photo is too large.")
+          return changed(200, library.setAvatar(user.id, { data, type }))
+        }
+        if (method === "DELETE")
+          return changed(200, library.setAvatar(user.id, null))
+      }
+      throw new HttpError(404, "Not found.")
+    }
+
+    await handleLibrary(
+      library.forUser(user.id),
+      req,
+      res,
+      url,
+      parts,
+      method,
+      changed
+    )
+  } catch (error) {
+    if (res.headersSent) return
+    if (error instanceof HttpError)
+      send(res, error.status, {
+        error: error.message,
+        ...(error.photo ? { photo: error.photo } : {}),
+      })
+    else {
+      console.error(error)
+      send(res, 500, { error: "Something went wrong saving that." })
+    }
+  }
+}
+
+/** The folder and photo routes, for one signed-in person. */
+async function handleLibrary(
+  library: UserLibrary,
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+  parts: string[],
+  method: string,
+  changed: (status: number, value?: unknown) => void
+): Promise<void> {
+  const id = Number(parts[1])
+  {
     if (parts[0] === "folders" && parts.length === 1) {
       if (method === "GET") return send(res, 200, library.folders())
       if (method === "POST") {
@@ -266,16 +517,5 @@ export async function handleApi(
     }
 
     throw new HttpError(404, "Not found.")
-  } catch (error) {
-    if (res.headersSent) return
-    if (error instanceof HttpError)
-      send(res, error.status, {
-        error: error.message,
-        ...(error.photo ? { photo: error.photo } : {}),
-      })
-    else {
-      console.error(error)
-      send(res, 500, { error: "Something went wrong saving that." })
-    }
   }
 }

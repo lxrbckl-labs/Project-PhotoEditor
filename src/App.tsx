@@ -4,11 +4,10 @@ import { toast } from "sonner"
 import { Dropzone } from "@/components/dropzone"
 import { Editor, type Patch } from "@/components/editor"
 import { Filmstrip } from "@/components/filmstrip"
-import Heatwave from "@/components/heatwave"
 import { Library } from "@/components/library"
 import { PromptDialog, type Prompt } from "@/components/prompt-dialog"
+import { Avatar, SettingsDialog } from "@/components/settings-dialog"
 import { Button } from "@/components/ui/button"
-import { Toaster } from "@/components/ui/sonner"
 import { clampQuality, formatFor } from "@/lib/format"
 import { download, loadImage } from "@/lib/image"
 import {
@@ -30,6 +29,7 @@ import {
   type Folder,
   type Photo,
 } from "@/lib/library"
+import type { User } from "@/lib/auth"
 import { loadSession, saveSession, toStored } from "@/lib/session"
 import { readStamp } from "../shared/marker.ts"
 
@@ -45,7 +45,16 @@ function storedQuality(): number {
   }
 }
 
-export function App() {
+type AppProps = {
+  /** Whoever is signed in. */
+  user: User
+  /** Their account changed (settings, photo, name). */
+  onUser: (user: User) => void
+  onSignOut: () => void
+}
+
+export function App({ user, onUser, onSignOut }: AppProps) {
+  const [settingsOpen, setSettingsOpen] = React.useState(false)
   const [items, setItems] = React.useState<Item[]>([])
   const [selectedId, setSelectedId] = React.useState<number | null>(null)
   /** The selected photo's decoded pixels. Only one photo is held at a time. */
@@ -409,41 +418,48 @@ export function App() {
   const pick = () => inputRef.current?.click()
 
   return (
-    <div className="relative isolate flex h-svh flex-col bg-background text-foreground">
-      {/* The animated background, behind everything else. */}
-      <Heatwave
-        className="!absolute inset-0 -z-10"
-        mouseInteraction={false}
-        clickWave={false}
-        aria-hidden="true"
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      {/* No header bar: a pill in the corner holds the profile and, while
+          editing, the switch between the editor and the folders. */}
+      <div className="absolute top-3 right-3 z-20 flex items-center gap-1 rounded-full border bg-background/60 p-1 backdrop-blur-[10px] backdrop-grayscale">
+        {opening > 0 && (
+          <span className="pl-2 text-xs text-muted-foreground">
+            Opening {opening} {opening === 1 ? "photo" : "photos"}…
+          </span>
+        )}
+        {selected && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="rounded-full"
+            data-testid="switch-view"
+            onClick={() =>
+              setView((current) =>
+                current === "editor" ? "library" : "editor"
+              )
+            }
+          >
+            {view === "editor" ? "Folders" : `Back to editor (${items.length})`}
+          </Button>
+        )}
+        <button
+          type="button"
+          onClick={() => setSettingsOpen(true)}
+          className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label="Settings"
+          title={`${user.displayName} · Settings`}
+          data-testid="profile"
+        >
+          <Avatar user={user} className="size-8" />
+        </button>
+      </div>
+      <SettingsDialog
+        user={user}
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        onUser={onUser}
+        onSignOut={onSignOut}
       />
-      {/* No header bar: what it held floats in the corner, when needed. */}
-      {(opening > 0 || selected) && (
-        <div className="absolute top-3 right-3 z-20 flex items-center gap-2 rounded-full border bg-background/60 py-1 pr-1 pl-3 backdrop-blur-[10px] backdrop-grayscale">
-          {opening > 0 && (
-            <span className="text-xs text-muted-foreground">
-              Opening {opening} {opening === 1 ? "photo" : "photos"}…
-            </span>
-          )}
-          {selected && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="rounded-full"
-              data-testid="switch-view"
-              onClick={() =>
-                setView((current) =>
-                  current === "editor" ? "library" : "editor"
-                )
-              }
-            >
-              {view === "editor"
-                ? "Folders"
-                : `Back to editor (${items.length})`}
-            </Button>
-          )}
-        </div>
-      )}
 
       {selected && view === "editor" ? (
         <>
@@ -506,7 +522,6 @@ export function App() {
         }}
       />
       <PromptDialog prompt={prompt} onClose={() => setPrompt(null)} />
-      <Toaster position="top-center" />
     </div>
   )
 }

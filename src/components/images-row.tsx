@@ -1,23 +1,17 @@
 import * as React from "react"
 
-import { PlusIcon } from "lucide-react"
-
 import { thumbUrl, type Photo } from "@/lib/library"
 
 /**
  * The Images queue: saved pictures that are in no folder, newest first, in
- * one row that scrolls sideways (a mouse wheel scrolls it too), ending in a
- * + tile that adds pictures edited here.
+ * one row that scrolls sideways (a mouse wheel scrolls it too).
  */
 export function ImagesRow({
   photos,
   onSelect,
-  onAdd,
 }: {
   photos: Photo[]
   onSelect: (photo: Photo) => void
-  /** Choose pictures to add. */
-  onAdd: () => void
 }) {
   const rowRef = React.useRef<HTMLDivElement>(null)
 
@@ -60,15 +54,6 @@ export function ImagesRow({
           />
         </button>
       ))}
-      <button
-        type="button"
-        onClick={onAdd}
-        aria-label="Add pictures to Images"
-        title="Add pictures edited here"
-        className="flex size-24 shrink-0 items-center justify-center rounded-lg border border-dashed border-input text-muted-foreground transition-colors outline-none hover:bg-input/30 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <PlusIcon className="size-6" />
-      </button>
     </div>
   )
 }

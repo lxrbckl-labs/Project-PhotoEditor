@@ -60,7 +60,9 @@ describe("writeBackup", () => {
     const dir = mkdtempSync(join(tmpdir(), "photoeditor-"))
     const library = new Library(":memory:")
     try {
-      library.createFolder("Trip")
+      library
+        .forUser(library.createUser("alex", "hash")!.id)
+        .createFolder("Trip")
       writeBackup(library, dir, NOW)
       writeBackup(library, dir, NOW + 10 * 60 * 1000)
       expect(readdirSync(join(dir, SNAPSHOTS))).toHaveLength(1)
@@ -89,7 +91,9 @@ describe("Library safety", () => {
     try {
       const path = join(dir, "photoeditor.db")
       const library = new Library(path)
-      library.createFolder("Trip")
+      library
+        .forUser(library.createUser("alex", "hash")!.id)
+        .createFolder("Trip")
       library.close()
       // Overwrite the middle of the file with garbage.
       const db = new DatabaseSync(path)

@@ -131,12 +131,14 @@ export function PhotoDialog({
             </div>
             <ActionBar label={`Actions for ${photo.name}`}>
               <div className="flex min-w-0 shrink flex-col px-1.5 leading-tight">
-                <InlineName
-                  value={photo.name}
-                  label="Photo name"
-                  onSave={rename}
-                  className="-ml-1.5 text-sm font-medium"
-                />
+                <div className="-ml-1.5 min-w-0">
+                  <InlineName
+                    value={photo.name}
+                    label="Photo name"
+                    onSave={rename}
+                    className="text-sm font-medium"
+                  />
+                </div>
                 <span className="text-[11px] text-muted-foreground tabular-nums">
                   {formatBytes(photo.bytes)} · {folder ? folder.name : "Images"}
                 </span>

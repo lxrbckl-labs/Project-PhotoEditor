@@ -2,6 +2,7 @@ import * as React from "react"
 import {
   ArrowLeftIcon,
   FolderPlusIcon,
+  ImagePlusIcon,
   PlusIcon,
   Trash2Icon,
 } from "lucide-react"
@@ -137,8 +138,8 @@ export function Library({
     })
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-center gap-8 px-4 py-8 sm:px-6">
+    <div className="min-h-0 flex-1 overflow-y-auto overscroll-none">
+      <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-center gap-8 px-4 pt-16 pb-8 sm:px-6">
         {available && (
           <section
             data-testid="images-panel"
@@ -156,19 +157,31 @@ export function Library({
                   {loose.length}
                 </span>
               )}
-              {adding > 0 && (
-                <span className="ml-auto text-xs text-muted-foreground">
-                  Adding {adding}…
-                </span>
-              )}
+              <div className="ml-auto flex items-center gap-2">
+                {adding > 0 && (
+                  <span className="text-xs text-muted-foreground">
+                    Adding {adding}…
+                  </span>
+                )}
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="size-8"
+                  onClick={() => imagesInput.current?.click()}
+                  aria-label="Add images"
+                  title="Add images edited here"
+                  disabled={adding > 0}
+                >
+                  <ImagePlusIcon />
+                </Button>
+              </div>
             </div>
             <AnimateSize>
-              {loose && (
+              {loose && loose.length > 0 && (
                 <div className={cn("pt-3", ENTER)}>
                   <ImagesRow
                     photos={loose}
                     onSelect={(photo) => setShownId(photo.id)}
-                    onAdd={() => imagesInput.current?.click()}
                   />
                 </div>
               )}

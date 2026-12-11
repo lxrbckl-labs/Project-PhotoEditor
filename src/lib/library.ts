@@ -1,3 +1,5 @@
+import { SIGNED_OUT } from "./auth"
+
 /**
  * The photo library on the server: folders of saved photos. See
  * `server/api.ts` for the routes. The types mirror `server/library.ts`.
@@ -62,6 +64,9 @@ export class DuplicateError extends Error {
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, init)
+  // Signed out (the session ran out, or another tab signed out): the app
+  // goes back to the sign-in screen.
+  if (response.status === 401) window.dispatchEvent(new Event(SIGNED_OUT))
   if (!response.ok) {
     let message = `The library answered ${response.status}.`
     let body: { error?: string; photo?: Photo } = {}

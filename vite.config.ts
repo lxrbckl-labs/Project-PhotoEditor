@@ -6,6 +6,7 @@ import react from "@vitejs/plugin-react"
 import { defineConfig, type Plugin } from "vite"
 
 import { handleApi } from "./server/api.ts"
+import { Lockout } from "./server/auth.ts"
 import { backupScheduler } from "./server/backup.ts"
 import { Library } from "./server/library.ts"
 
@@ -29,13 +30,18 @@ function libraryApi(): Plugin {
           .split(":")
           .filter(Boolean)
       )
+      const lockout = new Lockout()
       server.httpServer?.on("close", () => {
         backup.flush()
         library.close()
       })
       server.middlewares.use("/api", (req, res) => {
         req.url = `/api${req.url ?? ""}`
-        void handleApi(library, req, res, backup.schedule)
+        // Anyone may make an account on the dev server.
+        void handleApi(library, req, res, backup.schedule, {
+          signup: "open",
+          lockout,
+        })
       })
     },
   }

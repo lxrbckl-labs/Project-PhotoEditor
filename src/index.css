@@ -127,6 +127,23 @@
   button:not(:disabled), [role="button"]:not(:disabled) {
     cursor: pointer;
     }
+  /* No rubber-band scrolling past the page's edges. */
+  html,
+  body {
+    overscroll-behavior: none;
+  }
+  /* Text is not selectable, except where you type. */
+  body {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  input,
+  textarea,
+  [contenteditable="true"] {
+    -webkit-user-select: text;
+    user-select: text;
+  }
   html {
     @apply font-sans;
     }

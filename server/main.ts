@@ -2,7 +2,8 @@ import { readFile, stat } from "node:fs/promises"
 import { createServer } from "node:http"
 import { extname, join, normalize, resolve, sep } from "node:path"
 
-import { handleApi } from "./api.ts"
+import { handleApi, type ApiOptions } from "./api.ts"
+import { Lockout } from "./auth.ts"
 import { backupScheduler } from "./backup.ts"
 import { Library } from "./library.ts"
 
@@ -15,6 +16,8 @@ import { Library } from "./library.ts"
  *                the library a short while after every change, plus
  *                hourly restore points (server/backup.ts)
  *   DIST_DIR     the built site (default ./dist)
+ *   SIGNUP       "open" lets anyone make an account; by default only the
+ *                first account can be made, then sign-up closes
  */
 
 const port = Number(process.env.PORT ?? 8080)
@@ -29,6 +32,11 @@ const library = new Library(join(dataDir, "photoeditor.db"))
 const backup = backupScheduler(library, backupDirs)
 // Copy whatever is there on start, so a fresh backup folder fills at once.
 backup.schedule()
+
+const api: ApiOptions = {
+  signup: process.env.SIGNUP === "open" ? "open" : "first-only",
+  lockout: new Lockout(),
+}
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -58,7 +66,7 @@ async function serveFile(
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost")
   if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
-    void handleApi(library, req, res, backup.schedule)
+    void handleApi(library, req, res, backup.schedule, api)
     return
   }
   if (req.method !== "GET" && req.method !== "HEAD") {
