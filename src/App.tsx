@@ -419,40 +419,45 @@ export function App({ user, onUser, onSignOut }: AppProps) {
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      {/* No header bar: a pill in the corner holds the profile and, while
-          editing, the switch between the editor and the folders. */}
-      <div className="absolute top-3 right-3 z-20 flex items-center gap-1 rounded-full border bg-background/60 p-1 backdrop-blur-[10px] backdrop-grayscale">
-        {opening > 0 && (
-          <span className="pl-2 text-xs text-muted-foreground">
-            Opening {opening} {opening === 1 ? "photo" : "photos"}…
-          </span>
-        )}
-        {selected && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="rounded-full"
-            data-testid="switch-view"
-            onClick={() =>
-              setView((current) =>
-                current === "editor" ? "library" : "editor"
-              )
-            }
-          >
-            {view === "editor" ? "Folders" : `Back to editor (${items.length})`}
-          </Button>
-        )}
-        <button
-          type="button"
-          onClick={() => setSettingsOpen(true)}
-          className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          aria-label="Settings"
-          title={`${user.displayName} · Settings`}
-          data-testid="profile"
-        >
-          <Avatar user={user} className="size-8" />
-        </button>
-      </div>
+      {/* No header bar: while editing, a pill in the corner switches between
+          the editor and the folders. */}
+      {(opening > 0 || selected) && (
+        <div className="absolute top-3 right-3 z-20 flex items-center gap-1 rounded-full border bg-background/60 p-1 backdrop-blur-[10px] backdrop-grayscale">
+          {opening > 0 && (
+            <span className="pl-2 text-xs text-muted-foreground">
+              Opening {opening} {opening === 1 ? "photo" : "photos"}…
+            </span>
+          )}
+          {selected && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="rounded-full"
+              data-testid="switch-view"
+              onClick={() =>
+                setView((current) =>
+                  current === "editor" ? "library" : "editor"
+                )
+              }
+            >
+              {view === "editor"
+                ? "Folders"
+                : `Back to editor (${items.length})`}
+            </Button>
+          )}
+        </div>
+      )}
+      {/* Your profile photo, bottom right: opens Settings. */}
+      <button
+        type="button"
+        onClick={() => setSettingsOpen(true)}
+        className="absolute right-3 bottom-3 z-20 rounded-full border bg-background/60 p-1 backdrop-blur-[10px] backdrop-grayscale outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        aria-label="Settings"
+        title={`${user.displayName} · Settings`}
+        data-testid="profile"
+      >
+        <Avatar user={user} className="size-8" />
+      </button>
       <SettingsDialog
         user={user}
         open={settingsOpen}

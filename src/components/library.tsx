@@ -139,7 +139,7 @@ export function Library({
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-none">
-      <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-center gap-8 px-4 pt-16 pb-8 sm:px-6">
+      <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-center gap-8 px-4 pt-8 pb-16 sm:px-6">
         {available && (
           <section
             data-testid="images-panel"

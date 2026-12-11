@@ -64,7 +64,6 @@ const POSITION_LABEL: Record<ToastPosition, string> = {
   "top-right": "Top right",
   "bottom-left": "Bottom left",
   "bottom-center": "Bottom middle",
-  "bottom-right": "Bottom right",
 }
 
 /**
@@ -252,6 +251,13 @@ export function SettingsDialog({
                 </button>
               )
             })}
+            {/* Bottom right is where your profile photo sits. */}
+            <span
+              className="flex items-end justify-end p-1.5 opacity-60"
+              title="Your profile photo is here"
+            >
+              <Avatar user={user} className="size-5 text-[10px]" />
+            </span>
           </div>
         </section>
 

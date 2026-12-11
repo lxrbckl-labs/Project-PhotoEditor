@@ -1,29 +1,25 @@
 import * as React from "react"
-import { LogInIcon, UserPlusIcon } from "lucide-react"
+import { LogInIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { logIn, signUp, type User } from "@/lib/auth"
-import { cn } from "@/lib/utils"
+import { logIn, type User } from "@/lib/auth"
 
 /**
- * The screen in front of everything: sign in, or make an account when the
- * server allows it. A frosted card over the background, like the panels.
+ * The screen in front of everything: sign in. There is no sign-up; this is
+ * a private app and accounts are made on the server (`pnpm users add`).
+ * A frosted card over the background, like the panels.
  */
 export function LoginScreen({
-  canSignUp,
   onSignedIn,
 }: {
-  canSignUp: boolean
   onSignedIn: (user: User) => void
 }) {
-  const [mode, setMode] = React.useState<"login" | "signup">("login")
   const [username, setUsername] = React.useState("")
   const [password, setPassword] = React.useState("")
   const [error, setError] = React.useState<string | null>(null)
   const [busy, setBusy] = React.useState(false)
-  const signingUp = mode === "signup" && canSignUp
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -31,10 +27,7 @@ export function LoginScreen({
     setBusy(true)
     setError(null)
     try {
-      const user = signingUp
-        ? await signUp(username.trim(), password)
-        : await logIn(username.trim(), password)
-      onSignedIn(user)
+      onSignedIn(await logIn(username.trim(), password))
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure))
       setPassword("")
@@ -67,15 +60,10 @@ export function LoginScreen({
             <Input
               id="password"
               type="password"
-              autoComplete={signingUp ? "new-password" : "current-password"}
+              autoComplete="current-password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
             />
-            {signingUp && (
-              <p className="text-xs text-muted-foreground">
-                At least 8 characters.
-              </p>
-            )}
           </div>
         </div>
 
@@ -90,33 +78,9 @@ export function LoginScreen({
           className="w-full"
           disabled={busy || !username.trim() || !password}
         >
-          {signingUp ? <UserPlusIcon /> : <LogInIcon />}
-          {busy
-            ? signingUp
-              ? "Making your account…"
-              : "Signing in…"
-            : signingUp
-              ? "Create account"
-              : "Sign in"}
+          {busy ? "Signing in…" : "Sign in"}
+          <LogInIcon />
         </Button>
-
-        {canSignUp && (
-          <p className="text-center text-sm text-muted-foreground">
-            {signingUp ? "Have an account? " : "New here? "}
-            <button
-              type="button"
-              className={cn(
-                "font-medium text-foreground underline-offset-4 hover:underline"
-              )}
-              onClick={() => {
-                setMode(signingUp ? "login" : "signup")
-                setError(null)
-              }}
-            >
-              {signingUp ? "Sign in" : "Create an account"}
-            </button>
-          </p>
-        )}
       </form>
     </div>
   )

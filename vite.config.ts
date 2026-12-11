@@ -37,11 +37,7 @@ function libraryApi(): Plugin {
       })
       server.middlewares.use("/api", (req, res) => {
         req.url = `/api${req.url ?? ""}`
-        // Anyone may make an account on the dev server.
-        void handleApi(library, req, res, backup.schedule, {
-          signup: "open",
-          lockout,
-        })
+        void handleApi(library, req, res, backup.schedule, { lockout })
       })
     },
   }

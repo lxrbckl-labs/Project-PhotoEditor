@@ -9,7 +9,7 @@ export const TOAST_POSITIONS = [
   "top-right",
   "bottom-left",
   "bottom-center",
-  "bottom-right",
+  // Not bottom right: your profile photo sits there.
 ] as const
 export type ToastPosition = (typeof TOAST_POSITIONS)[number]
 
@@ -49,10 +49,7 @@ const json = (method: string, body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 })
 
-export const authState = () =>
-  call<{ user: User | null; canSignUp: boolean }>("/auth")
-export const signUp = (username: string, password: string) =>
-  call<User>("/auth/signup", json("POST", { username, password }))
+export const authState = () => call<{ user: User | null }>("/auth")
 export const logIn = (username: string, password: string) =>
   call<User>("/auth/login", json("POST", { username, password }))
 export const logOut = () => call<void>("/auth/logout", { method: "POST" })

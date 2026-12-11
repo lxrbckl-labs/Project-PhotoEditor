@@ -41,7 +41,7 @@ describe("accounts over the API", () => {
 
   beforeEach(async () => {
     library = new Library(":memory:")
-    options = { signup: "first-only", lockout: new Lockout() }
+    options = { lockout: new Lockout() }
     server = createServer((req, res) => {
       void handleApi(library, req, res, () => {}, options)
     })
@@ -59,20 +59,33 @@ describe("accounts over the API", () => {
       headers: { "content-type": "application/json", cookie },
       body: JSON.stringify(body),
     })
+  /** Make an account on the server, as `pnpm users add` does, and sign in. */
+  const make = async (account: {
+    username: string
+    password: string
+    displayName?: string
+  }) => {
+    library.createUser(
+      account.username,
+      await hashPassword(account.password),
+      account.displayName ?? account.username
+    )
+    return post("/auth/login", account)
+  }
   const cookieOf = (response: Response) =>
     response.headers.get("set-cookie")!.split(";")[0]
   const get = (path: string, cookie = "") =>
     fetch(`${base}${path}`, { headers: { cookie } })
 
-  it("signs up, stays signed in by cookie, and signs out", async () => {
+  it("signs in, stays signed in by cookie, and signs out", async () => {
     let state = await read(await get("/auth"))
-    expect(state).toEqual({ user: null, canSignUp: true })
-    const signup = await post("/auth/signup", {
+    expect(state).toEqual({ user: null })
+    const signup = await make({
       username: "Alex",
       password: "long enough",
       displayName: "Alex A",
     })
-    expect(signup.status).toBe(201)
+    expect(signup.status).toBe(200)
     const setCookie = signup.headers.get("set-cookie")!
     expect(setCookie).toMatch(/HttpOnly/)
     expect(setCookie).toMatch(/SameSite=Lax/)
@@ -88,40 +101,20 @@ describe("accounts over the API", () => {
     expect((await post("/auth/logout", {}, cookie)).status).toBe(204)
     expect((await get("/me", cookie)).status).toBe(401)
     state = await read(await get("/auth"))
-    expect(state.canSignUp).toBe(false)
+    expect(state.user).toBeNull()
   })
 
-  it("closes sign-up after the first account unless it is open", async () => {
-    await post("/auth/signup", { username: "alex", password: "long enough" })
-    expect(
-      (await post("/auth/signup", { username: "sam", password: "long enough" }))
-        .status
-    ).toBe(403)
-    options.signup = "open"
-    expect(
-      (
-        await post("/auth/signup", {
-          username: "ALEX",
-          password: "long enough",
-        })
-      ).status
-    ).toBe(409)
-    expect(
-      (await post("/auth/signup", { username: "sam", password: "long enough" }))
-        .status
-    ).toBe(201)
-    expect(
-      (await post("/auth/signup", { username: "x", password: "long enough" }))
-        .status
-    ).toBe(400)
-    expect(
-      (await post("/auth/signup", { username: "kim", password: "short" }))
-        .status
-    ).toBe(400)
+  it("has no sign-up: accounts are made on the server", async () => {
+    const response = await post("/auth/signup", {
+      username: "alex",
+      password: "long enough",
+    })
+    expect(response.status).toBe(404)
+    expect(library.userCount()).toBe(0)
   })
 
   it("signs in with the right password, any username case", async () => {
-    await post("/auth/signup", { username: "Alex", password: "long enough" })
+    await make({ username: "Alex", password: "long enough" })
     expect(
       (await post("/auth/login", { username: "alex", password: "nope nope" }))
         .status
@@ -135,7 +128,7 @@ describe("accounts over the API", () => {
   })
 
   it("locks out after too many wrong passwords, even the right one", async () => {
-    await post("/auth/signup", { username: "alex", password: "long enough" })
+    await make({ username: "alex", password: "long enough" })
     for (let i = 0; i < MAX_FAILURES; i++)
       await post("/auth/login", { username: "alex", password: "wrong one" })
     const locked = await post("/auth/login", {
@@ -147,13 +140,10 @@ describe("accounts over the API", () => {
   })
 
   it("keeps each person's folders and photos to themselves", async () => {
-    options.signup = "open"
     const a = cookieOf(
-      await post("/auth/signup", { username: "alex", password: "long enough" })
+      await make({ username: "alex", password: "long enough" })
     )
-    const b = cookieOf(
-      await post("/auth/signup", { username: "sam", password: "long enough" })
-    )
+    const b = cookieOf(await make({ username: "sam", password: "long enough" }))
     const folder = await read(await post("/folders", { name: "Mine" }, a))
     expect(await read(await get("/folders", b))).toEqual([])
     expect((await get(`/folders/${folder.id}/photos`, b)).status).toBe(404)
@@ -174,19 +164,16 @@ describe("accounts over the API", () => {
         "INSERT INTO folders (name, created_at, position) VALUES (?, ?, ?)"
       )
       .run("Nov Dump", 0, 1)
-    options.signup = "open"
     const a = cookieOf(
-      await post("/auth/signup", { username: "alex", password: "long enough" })
+      await make({ username: "alex", password: "long enough" })
     )
-    const b = cookieOf(
-      await post("/auth/signup", { username: "sam", password: "long enough" })
-    )
+    const b = cookieOf(await make({ username: "sam", password: "long enough" }))
     expect((await read(await get("/folders", a)))[0].name).toBe("Nov Dump")
     expect(await read(await get("/folders", b))).toEqual([])
   })
 
   it("saves settings, a profile photo and a new password", async () => {
-    const signup = await post("/auth/signup", {
+    const signup = await make({
       username: "alex",
       password: "long enough",
     })
@@ -205,6 +192,11 @@ describe("accounts over the API", () => {
     )
     expect(me.settings.toastPosition).toBe("bottom-left")
     me = await read(await patch({ settings: { toastPosition: "sideways" } }))
+    expect(me.settings.toastPosition).toBe("top-center")
+    // Bottom right is taken by the profile photo.
+    me = await read(
+      await patch({ settings: { toastPosition: "bottom-right" } })
+    )
     expect(me.settings.toastPosition).toBe("top-center")
     me = await read(await patch({ displayName: "  Alex  " }))
     expect(me.displayName).toBe("Alex")
@@ -250,7 +242,7 @@ describe("accounts over the API", () => {
   })
 
   it("refuses changes sent from another site", async () => {
-    const response = await fetch(`${base}/auth/signup`, {
+    const response = await fetch(`${base}/auth/login`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -259,5 +251,185 @@ describe("accounts over the API", () => {
       body: JSON.stringify({ username: "alex", password: "long enough" }),
     })
     expect(response.status).toBe(403)
+  })
+})
+
+describe("shared albums", () => {
+  let library: Library
+  let server: Server
+  let base: string
+
+  beforeEach(async () => {
+    library = new Library(":memory:")
+    server = createServer((req, res) => {
+      void handleApi(library, req, res, () => {}, { lockout: new Lockout() })
+    })
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`
+  })
+  afterEach(async () => {
+    await new Promise((done) => server.close(done))
+    library.close()
+  })
+
+  const call = (method: string, path: string, cookie: string, body?: unknown) =>
+    fetch(`${base}${path}`, {
+      method,
+      headers: { "content-type": "application/json", cookie },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  const account = async (username: string) => {
+    library.createUser(
+      username,
+      await hashPassword("long enough"),
+      `${username[0].toUpperCase()}${username.slice(1)} Person`
+    )
+    const response = await call("POST", "/auth/login", "", {
+      username,
+      password: "long enough",
+    })
+    const user: Body = await read(response)
+    return {
+      id: user.id as number,
+      cookie: response.headers.get("set-cookie")!.split(";")[0],
+    }
+  }
+
+  it("finds people by username or name, never yourself", async () => {
+    const alex = await account("alex")
+    await account("sam")
+    await account("samantha")
+    const found: Body = await read(
+      await call("GET", "/people?q=sam", alex.cookie)
+    )
+    expect(found.map((p: Body) => p.username)).toEqual(["sam", "samantha"])
+    expect(found[0]).toEqual({
+      id: expect.any(Number),
+      username: "sam",
+      displayName: "Sam Person",
+      avatar: null,
+    })
+    const byName: Body = await read(
+      await call("GET", "/people?q=person", alex.cookie)
+    )
+    expect(byName.map((p: Body) => p.username)).toEqual(["sam", "samantha"])
+    expect(await read(await call("GET", "/people?q=", alex.cookie))).toEqual([])
+  })
+
+  it("shares an album: members see it and add to it; only the owner manages it", async () => {
+    const alex = await account("alex")
+    const sam = await account("sam")
+    const kim = await account("kim")
+    const album: Body = await read(
+      await call("POST", "/folders", alex.cookie, { name: "Trip" })
+    )
+
+    // Only the owner shares.
+    expect(
+      (
+        await call("POST", `/folders/${album.id}/members`, sam.cookie, {
+          userId: kim.id,
+        })
+      ).status
+    ).toBe(404)
+    const members: Body = await read(
+      await call("POST", `/folders/${album.id}/members`, alex.cookie, {
+        userId: sam.id,
+      })
+    )
+    expect(members.map((p: Body) => p.username)).toEqual(["sam"])
+
+    // Sam sees it, marked as shared by Alex; Kim does not.
+    const samFolders: Body = await read(
+      await call("GET", "/folders", sam.cookie)
+    )
+    expect(samFolders).toHaveLength(1)
+    expect(samFolders[0]).toMatchObject({
+      name: "Trip",
+      mine: false,
+      owner: { username: "alex" },
+    })
+    expect(await read(await call("GET", "/folders", kim.cookie))).toEqual([])
+    const alexFolders: Body = await read(
+      await call("GET", "/folders", alex.cookie)
+    )
+    expect(alexFolders[0]).toMatchObject({
+      mine: true,
+      members: [{ username: "sam" }],
+    })
+
+    // Sam cannot rename, recolour or delete it.
+    expect(
+      (
+        await call("PATCH", `/folders/${album.id}`, sam.cookie, {
+          name: "Mine now",
+        })
+      ).status
+    ).toBe(403)
+    expect(
+      (await call("DELETE", `/folders/${album.id}`, sam.cookie)).status
+    ).toBe(403)
+
+    // Photos: Sam's go in, Alex sees them; Alex may delete them, not rename.
+    const forSam = library.forUser(sam.id)
+    const result = forSam.addPhoto(album.id, {
+      name: "sam.png",
+      type: "image/png",
+      data: new TextEncoder().encode("sam's picture"),
+      thumb: new Uint8Array([1]),
+      edited: true,
+    })
+    expect(result.saved).toBe(true)
+    const inAlbum: Body = await read(
+      await call("GET", `/folders/${album.id}/photos`, alex.cookie)
+    )
+    expect(inAlbum.map((p: Body) => p.name)).toEqual(["sam.png"])
+    const photoId = inAlbum[0].id
+    expect(
+      (await call("GET", `/photos/${photoId}/file`, alex.cookie)).status
+    ).toBe(200)
+    expect(
+      (await call("GET", `/photos/${photoId}/file`, kim.cookie)).status
+    ).toBe(404)
+    await call("PATCH", `/photos/${photoId}`, alex.cookie, {
+      name: "renamed.png",
+    })
+    expect(library.forUser(sam.id).photo(photoId)?.name).toBe("sam.png")
+
+    // Sam leaves: the album is gone from Sam's row, Sam's photo goes back to Sam's Images.
+    await call("DELETE", `/folders/${album.id}/members/me`, sam.cookie)
+    expect(await read(await call("GET", "/folders", sam.cookie))).toEqual([])
+    expect(library.forUser(sam.id).photo(photoId)?.folderId).toBeNull()
+    expect(
+      await read(await call("GET", `/folders/${album.id}/photos`, alex.cookie))
+    ).toEqual([])
+  })
+
+  it("orders shared albums in each person's own row", async () => {
+    const alex = await account("alex")
+    const sam = await account("sam")
+    const trip: Body = await read(
+      await call("POST", "/folders", alex.cookie, { name: "Trip" })
+    )
+    const own: Body = await read(
+      await call("POST", "/folders", sam.cookie, { name: "Mine" })
+    )
+    await call("POST", `/folders/${trip.id}/members`, alex.cookie, {
+      userId: sam.id,
+    })
+    let row: Body = await read(await call("GET", "/folders", sam.cookie))
+    expect(row.map((f: Body) => f.name)).toEqual(["Mine", "Trip"])
+    expect(
+      (
+        await call("PUT", "/folders/order", sam.cookie, {
+          ids: [trip.id, own.id],
+        })
+      ).status
+    ).toBe(200)
+    row = await read(await call("GET", "/folders", sam.cookie))
+    expect(row.map((f: Body) => f.name)).toEqual(["Trip", "Mine"])
+    // Alex's row is Alex's own.
+    row = await read(await call("GET", "/folders", alex.cookie))
+    expect(row.map((f: Body) => f.name)).toEqual(["Trip"])
   })
 })

@@ -10,7 +10,7 @@ import { clearSession } from "@/lib/session"
 type State =
   | { kind: "loading" }
   | { kind: "offline" }
-  | { kind: "out"; canSignUp: boolean }
+  | { kind: "out" }
   | { kind: "in"; user: User }
 
 /**
@@ -22,8 +22,8 @@ export function AuthGate() {
 
   const check = React.useCallback(() => {
     authState()
-      .then(({ user, canSignUp }) =>
-        setState(user ? { kind: "in", user } : { kind: "out", canSignUp })
+      .then(({ user }) =>
+        setState(user ? { kind: "in", user } : { kind: "out" })
       )
       .catch(() => setState({ kind: "offline" }))
   }, [])
@@ -64,10 +64,7 @@ export function AuthGate() {
           onSignOut={() => void signOut()}
         />
       ) : state.kind === "out" ? (
-        <LoginScreen
-          canSignUp={state.canSignUp}
-          onSignedIn={(user) => setState({ kind: "in", user })}
-        />
+        <LoginScreen onSignedIn={(user) => setState({ kind: "in", user })} />
       ) : state.kind === "offline" ? (
         <div className="flex flex-1 items-center justify-center p-6 text-center text-sm text-muted-foreground">
           This copy of Photo Editor has no server to sign in to.

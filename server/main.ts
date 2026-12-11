@@ -16,8 +16,6 @@ import { Library } from "./library.ts"
  *                the library a short while after every change, plus
  *                hourly restore points (server/backup.ts)
  *   DIST_DIR     the built site (default ./dist)
- *   SIGNUP       "open" lets anyone make an account; by default only the
- *                first account can be made, then sign-up closes
  */
 
 const port = Number(process.env.PORT ?? 8080)
@@ -33,10 +31,7 @@ const backup = backupScheduler(library, backupDirs)
 // Copy whatever is there on start, so a fresh backup folder fills at once.
 backup.schedule()
 
-const api: ApiOptions = {
-  signup: process.env.SIGNUP === "open" ? "open" : "first-only",
-  lockout: new Lockout(),
-}
+const api: ApiOptions = { lockout: new Lockout() }
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",

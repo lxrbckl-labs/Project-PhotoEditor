@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
 import { addStamp } from "../shared/marker.ts"
 import { handleApi } from "./api.ts"
+import { hashPassword } from "./auth.ts"
 import { cleanName, Library, MAX_NAME, type UserLibrary } from "./library.ts"
 
 const bytes = (...values: number[]) => new Uint8Array(values)
@@ -293,7 +294,8 @@ describe("handleApi", () => {
     })
     await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`
-    const signup = await fetch(`${base}/auth/signup`, {
+    library.createUser("alex", await hashPassword("long enough"))
+    const signup = await fetch(`${base}/auth/login`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ username: "alex", password: "long enough" }),

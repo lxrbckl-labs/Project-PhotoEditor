@@ -2,7 +2,6 @@ import type { IncomingMessage, ServerResponse } from "node:http"
 
 import {
   checkPassword,
-  cleanUsername,
   hashPassword,
   Lockout,
   MIN_PASSWORD,
@@ -28,10 +27,11 @@ import { readStamp } from "../shared/marker.ts"
  * production server. Everything but /api/auth needs a signed-in person,
  * and only ever sees that person's folders and photos.
  *
- *   GET    /api/auth                         {user | null, canSignUp}
- *   POST   /api/auth/signup  {username, password, displayName?}  make an
- *                                            account and sign in (403 when
- *                                            sign-up is closed, 409 taken)
+ *   GET    /api/auth                         {user | null}
+ *
+ * There is no sign-up: this is a private app, and accounts are made on the
+ * server with `pnpm users add` (scripts/users.ts).
+ *
  *   POST   /api/auth/login   {username, password}  sign in (401 wrong,
  *                                            429 locked out for a while)
  *   POST   /api/auth/logout                  sign out
@@ -184,11 +184,6 @@ function folderIdFrom(library: UserLibrary, raw: unknown): number | null {
 }
 
 export type ApiOptions = {
-  /**
-   * Who may make an account: "open" lets anyone; "first-only" (the
-   * default) lets only the very first account be made, then closes.
-   */
-  signup?: "open" | "first-only"
   /** Counts wrong passwords; share one per server. */
   lockout?: Lockout
 }
@@ -259,30 +254,10 @@ export async function handleApi(
 
     const secret = sessionSecret(req)
     const user = secret ? library.sessionUser(tokenFor(secret)) : null
-    const canSignUp = options.signup === "open" || library.userCount() === 0
 
     if (parts[0] === "auth") {
       if (parts.length === 1 && method === "GET")
-        return send(res, 200, { user, canSignUp })
-      if (parts[1] === "signup" && method === "POST") {
-        if (!canSignUp)
-          throw new HttpError(403, "New accounts are closed on this server.")
-        const body = await readJson(req)
-        const username = cleanUsername(body.username)
-        if (!username)
-          throw new HttpError(
-            400,
-            "Pick a username of 3 to 32 letters, digits, dots, dashes or underscores."
-          )
-        const created = library.createUser(
-          username,
-          await hashPassword(password(body.password)),
-          cleanName(body.displayName) ?? username
-        )
-        if (!created) throw new HttpError(409, "That username is taken.")
-        signIn(library, req, res, created)
-        return changed(201, created)
-      }
+        return send(res, 200, { user })
       if (parts[1] === "login" && method === "POST") {
         const body = await readJson(req)
         const username =
@@ -385,6 +360,23 @@ export async function handleApi(
       throw new HttpError(404, "Not found.")
     }
 
+    // Anyone signed in can see others' profile photos (shown when sharing).
+    if (
+      parts[0] === "people" &&
+      parts.length === 3 &&
+      parts[2] === "avatar" &&
+      (method === "GET" || method === "HEAD")
+    ) {
+      const avatar = library.avatar(Number(parts[1]))
+      if (!avatar) throw new HttpError(404, "No profile photo.")
+      res.statusCode = 200
+      res.setHeader("Content-Type", imageType(avatar.type))
+      res.setHeader("X-Content-Type-Options", "nosniff")
+      res.setHeader("Cache-Control", "private, max-age=31536000, immutable")
+      res.end(method === "HEAD" ? undefined : avatar.data)
+      return
+    }
+
     await handleLibrary(
       library.forUser(user.id),
       req,
@@ -420,6 +412,13 @@ async function handleLibrary(
 ): Promise<void> {
   const id = Number(parts[1])
   {
+    if (parts[0] === "people" && parts.length === 1 && method === "GET")
+      return send(
+        res,
+        200,
+        library.searchPeople(url.searchParams.get("q") ?? "")
+      )
+
     if (parts[0] === "folders" && parts.length === 1) {
       if (method === "GET") return send(res, 200, library.folders())
       if (method === "POST") {
@@ -442,8 +441,13 @@ async function handleLibrary(
     if (parts[0] === "folders" && parts.length >= 2) {
       if (!Number.isInteger(id) || !library.folder(id))
         throw new HttpError(404, "No such folder.")
+      const ownerOnly = () => {
+        if (!library.owns(id))
+          throw new HttpError(403, "Only the album's owner can do that.")
+      }
       if (parts.length === 2) {
         if (method === "PATCH") {
+          ownerOnly()
           const body = await readJson(req)
           if (body.color !== undefined && !isColor(body.color))
             throw new HttpError(400, "Unknown folder colour.")
@@ -454,8 +458,26 @@ async function handleLibrary(
           return changed(200, library.folder(id))
         }
         if (method === "DELETE") {
+          ownerOnly()
           library.deleteFolder(id)
           return changed(204)
+        }
+      }
+      if (parts[2] === "members") {
+        if (parts.length === 3 && method === "GET")
+          return send(res, 200, library.members(id))
+        if (parts.length === 3 && method === "POST") {
+          ownerOnly()
+          const body = await readJson(req)
+          if (!library.share(id, Number(body.userId)))
+            throw new HttpError(400, "No such person to share with.")
+          return changed(200, library.members(id))
+        }
+        if (parts.length === 4 && method === "DELETE") {
+          const userId = parts[3] === "me" ? library.userId : Number(parts[3])
+          if (!library.unshare(id, userId))
+            throw new HttpError(404, "They are not in this album.")
+          return changed(200, library.members(id))
         }
       }
       if (parts.length === 3 && parts[2] === "photos") {

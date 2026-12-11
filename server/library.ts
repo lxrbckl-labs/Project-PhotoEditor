@@ -52,6 +52,12 @@ export type Folder = {
   id: number
   name: string
   color: ColorName
+  /** True when it is yours; false when someone shared it with you. */
+  mine: boolean
+  /** Whose folder it is. */
+  owner: Person
+  /** Who else it is shared with. */
+  members: Person[]
   createdAt: number
   count: number
   /** Id of the newest photo, shown as the folder's cover, or null when empty. */
@@ -65,6 +71,8 @@ export const PREVIEW_COUNT = 3
 
 export type Photo = {
   id: number
+  /** Who saved it. */
+  ownerId: number
   /** Its folder, or null while it is only in the Images queue. */
   folderId: number | null
   name: string
@@ -100,7 +108,7 @@ export const TOAST_POSITIONS = [
   "top-right",
   "bottom-left",
   "bottom-center",
-  "bottom-right",
+  // Not bottom right: your profile photo sits there.
 ] as const
 export type ToastPosition = (typeof TOAST_POSITIONS)[number]
 
@@ -186,6 +194,18 @@ const USERS_TABLE = `
   CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
 `
 
+/** Who each folder is shared with, and where it sits in their row. */
+const SHARES_TABLE = `
+  CREATE TABLE IF NOT EXISTS folder_shares (
+    folder_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (folder_id, user_id)
+  );
+  CREATE INDEX IF NOT EXISTS folder_shares_user ON folder_shares(user_id);
+`
+
 /** Longest name we keep for a folder or photo. */
 export const MAX_NAME = 120
 
@@ -199,6 +219,7 @@ export function cleanName(raw: unknown): string | null {
 
 type PhotoRow = {
   id: number
+  user_id: number
   folder_id: number | null
   name: string
   type: string
@@ -210,7 +231,7 @@ type PhotoRow = {
 }
 
 const PHOTO_COLUMNS =
-  "id, folder_id, name, type, bytes, edited, created_at, hash, source_hash"
+  "id, user_id, folder_id, name, type, bytes, edited, created_at, hash, source_hash"
 
 const PHOTOS_TABLE = `
   CREATE TABLE IF NOT EXISTS photos (
@@ -241,6 +262,7 @@ const OWNER_INDEXES = `
 function toPhoto(row: PhotoRow): Photo {
   return {
     id: row.id,
+    ownerId: row.user_id,
     folderId: row.folder_id,
     name: row.name,
     type: row.type,
@@ -367,6 +389,7 @@ export class Library {
 
   private ownerIndexes() {
     this.db.exec(OWNER_INDEXES)
+    this.db.exec(SHARES_TABLE)
   }
 
   /**
@@ -609,10 +632,29 @@ export class Library {
   }
 }
 
+/** What another person can see of someone: never their password or settings. */
+export type Person = {
+  id: number
+  username: string
+  displayName: string
+  avatar: number | null
+}
+
+const PERSON_COLUMNS =
+  "u.id AS id, u.username AS username, u.display_name AS displayName, u.avatar_at AS avatar"
+
+/** A folder you can see: one of yours, or one shared with you. */
+const VISIBLE = `(f.user_id = :me OR EXISTS (
+  SELECT 1 FROM folder_shares s WHERE s.folder_id = f.id AND s.user_id = :me))`
+
 /**
  * One person's part of the library. Every query carries their id, so
- * nothing here can read or change another person's folders or photos;
- * a folder id or photo id of someone else's simply is not found.
+ * nothing here can read or change what is not theirs: their own folders
+ * and photos, plus albums others shared with them. In a shared album they
+ * can see every photo and add their own; only the album's owner renames,
+ * recolours, deletes or shares it. A photo is renamed or moved only by
+ * whoever saved it; it is deleted by them or by the album's owner. An id
+ * of something they may not see is simply not found.
  */
 export class UserLibrary {
   private readonly db: DatabaseSync
@@ -623,50 +665,92 @@ export class UserLibrary {
     this.userId = userId
   }
 
+  // ---- Folders --------------------------------------------------------
+
+  /** Your folders and the ones shared with you, in your order. */
   folders(): Folder[] {
     const rows = this.db
       .prepare(
         `SELECT f.id, f.name, f.color, f.created_at AS createdAt,
-                COUNT(p.id) AS count, MAX(p.id) AS cover
-         FROM folders f LEFT JOIN photos p ON p.folder_id = f.id
-         WHERE f.user_id = ?
-         GROUP BY f.id ORDER BY f.position, f.id`
+                f.user_id AS ownerId,
+                CASE WHEN f.user_id = :me THEN f.position
+                     ELSE (SELECT s.position FROM folder_shares s
+                           WHERE s.folder_id = f.id AND s.user_id = :me) END AS sort,
+                (SELECT COUNT(*) FROM photos p WHERE p.folder_id = f.id) AS count,
+                (SELECT MAX(p.id) FROM photos p WHERE p.folder_id = f.id) AS cover
+         FROM folders f
+         WHERE ${VISIBLE}
+         ORDER BY sort, f.id`
       )
-      .all(this.userId) as Omit<Folder, "previews">[]
+      .all({ me: this.userId }) as (Omit<
+      Folder,
+      "previews" | "owner" | "members" | "mine"
+    > & { ownerId: number; sort: number })[]
     const newest = this.db.prepare(
       "SELECT id FROM photos WHERE folder_id = ? ORDER BY id DESC LIMIT ?"
     )
-    return rows.map((row) => ({
-      ...row,
-      previews: (newest.all(row.id, PREVIEW_COUNT) as { id: number }[]).map(
-        (photo) => photo.id
-      ),
-    }))
+    const person = this.db.prepare(
+      `SELECT ${PERSON_COLUMNS} FROM users u WHERE u.id = ?`
+    )
+    return rows.map(({ ownerId, ...withSort }) => {
+      const { sort, ...row } = withSort
+      void sort
+      return {
+        ...row,
+        mine: ownerId === this.userId,
+        owner: { ...(person.get(ownerId) as Person) },
+        members: this.members(row.id),
+        previews: (newest.all(row.id, PREVIEW_COUNT) as { id: number }[]).map(
+          (photo) => photo.id
+        ),
+      }
+    })
   }
 
   folder(id: number): Folder | null {
     return this.folders().find((folder) => folder.id === id) ?? null
   }
 
+  /** True when the folder is yours (not only shared with you). */
+  owns(folderId: number): boolean {
+    return Boolean(
+      this.db
+        .prepare("SELECT 1 FROM folders WHERE id = ? AND user_id = ?")
+        .get(folderId, this.userId)
+    )
+  }
+
+  /** The next free place at the end of your row of folders. */
+  private nextPosition(): number {
+    const row = this.db
+      .prepare(
+        `SELECT MAX(p) AS p FROM (
+           SELECT position AS p FROM folders WHERE user_id = :me
+           UNION ALL
+           SELECT position AS p FROM folder_shares WHERE user_id = :me)`
+      )
+      .get({ me: this.userId }) as { p: number | null }
+    return (row.p ?? 0) + 1
+  }
+
   createFolder(name: string, now = Date.now()): Folder {
     const { lastInsertRowid } = this.db
       .prepare(
         `INSERT INTO folders (user_id, name, created_at, position, color)
-         VALUES (?, ?, ?,
-           (SELECT COALESCE(MAX(position), 0) + 1 FROM folders WHERE user_id = ?), ?)`
+         VALUES (?, ?, ?, ?, ?)`
       )
       // New folders take the next colour of the background's palette.
       .run(
         this.userId,
         name,
         now,
-        this.userId,
-        COLOR_NAMES[this.folders().length % 5]
+        this.nextPosition(),
+        COLOR_NAMES[this.folders().filter((f) => f.mine).length % 5]
       )
     return this.folder(Number(lastInsertRowid))!
   }
 
-  /** Change a folder's colour. */
+  /** Change a folder's colour (yours only). */
   setFolderColor(id: number, color: ColorName): Folder | null {
     this.db
       .prepare("UPDATE folders SET color = ? WHERE id = ? AND user_id = ?")
@@ -682,23 +766,30 @@ export class UserLibrary {
   }
 
   /**
-   * Put the folders in the order given. `ids` must name every folder exactly
-   * once; anything else is refused and nothing changes.
+   * Put your row of folders (yours and shared ones) in the order given.
+   * `ids` must name every one exactly once; anything else is refused and
+   * nothing changes.
    */
   reorderFolders(ids: number[]): boolean {
-    const existing = this.folders().map((folder) => folder.id)
+    const existing = this.folders()
     if (
       ids.length !== existing.length ||
       new Set(ids).size !== ids.length ||
-      !ids.every((id) => existing.includes(id))
+      !ids.every((id) => existing.some((folder) => folder.id === id))
     )
       return false
-    const update = this.db.prepare(
+    const own = this.db.prepare(
       "UPDATE folders SET position = ? WHERE id = ? AND user_id = ?"
+    )
+    const shared = this.db.prepare(
+      "UPDATE folder_shares SET position = ? WHERE folder_id = ? AND user_id = ?"
     )
     this.db.exec("BEGIN")
     try {
-      ids.forEach((id, index) => update.run(index + 1, id, this.userId))
+      ids.forEach((id, index) => {
+        const mine = existing.find((folder) => folder.id === id)!.mine
+        ;(mine ? own : shared).run(index + 1, id, this.userId)
+      })
       this.db.exec("COMMIT")
     } catch (error) {
       this.db.exec("ROLLBACK")
@@ -708,9 +799,8 @@ export class UserLibrary {
   }
 
   /**
-   * Delete a folder. Its photos are kept and go back to the Images queue.
-   * (Only the owner's folder: the WHERE says so.)
-   * False if there was no such folder.
+   * Delete one of your folders. Every photo in it is kept and goes back to
+   * the Images of whoever saved it. False if there was no such folder.
    */
   deleteFolder(id: number): boolean {
     return (
@@ -720,7 +810,84 @@ export class UserLibrary {
     )
   }
 
-  /** Every photo, newest first, or only one folder's. */
+  // ---- Sharing --------------------------------------------------------
+
+  /** Who a folder you can see is shared with (not its owner). */
+  members(folderId: number): Person[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT ${PERSON_COLUMNS} FROM folder_shares s
+           JOIN users u ON u.id = s.user_id
+           WHERE s.folder_id = ? ORDER BY s.created_at, u.id`
+        )
+        .all(folderId) as Person[]
+    ).map((person) => ({ ...person }))
+  }
+
+  /**
+   * Share one of your folders with someone. False when the folder is not
+   * yours, the person does not exist, or it is yourself.
+   */
+  share(folderId: number, userId: number, now = Date.now()): boolean {
+    if (!this.owns(folderId) || userId === this.userId) return false
+    if (!this.db.prepare("SELECT 1 FROM users WHERE id = ?").get(userId))
+      return false
+    const theirs = new UserLibrary(this.db, userId)
+    this.db
+      .prepare(
+        `INSERT OR IGNORE INTO folder_shares (folder_id, user_id, position, created_at)
+         VALUES (?, ?, ?, ?)`
+      )
+      .run(folderId, userId, theirs.nextPosition(), now)
+    return true
+  }
+
+  /**
+   * Take someone out of a folder: the owner can remove anyone, anyone can
+   * leave. Photos they had put in it go back to their Images.
+   */
+  unshare(folderId: number, userId: number): boolean {
+    if (!this.owns(folderId) && userId !== this.userId) return false
+    const removed =
+      this.db
+        .prepare(
+          "DELETE FROM folder_shares WHERE folder_id = ? AND user_id = ?"
+        )
+        .run(folderId, userId).changes > 0
+    if (removed)
+      this.db
+        .prepare(
+          "UPDATE photos SET folder_id = NULL WHERE folder_id = ? AND user_id = ?"
+        )
+        .run(folderId, userId)
+    return removed
+  }
+
+  /** People to share with: a username or name containing the text, never you. */
+  searchPeople(text: string): Person[] {
+    const query = text.trim().slice(0, 40)
+    if (!query) return []
+    const like = `%${query.replace(/[%_\\]/g, (c) => `\\${c}`)}%`
+    return (
+      this.db
+        .prepare(
+          `SELECT ${PERSON_COLUMNS} FROM users u
+           WHERE u.id != ? AND (u.username LIKE ? ESCAPE '\\'
+                                OR u.display_name LIKE ? ESCAPE '\\')
+           ORDER BY u.username = ? COLLATE NOCASE DESC, u.username COLLATE NOCASE
+           LIMIT 10`
+        )
+        .all(this.userId, like, like, query) as Person[]
+    ).map((person) => ({ ...person }))
+  }
+
+  // ---- Photos ---------------------------------------------------------
+
+  /**
+   * Your photos, newest first; or every photo in a folder you can see,
+   * whoever saved it.
+   */
   photos(folderId?: number): Photo[] {
     const rows = (
       folderId === undefined
@@ -731,24 +898,29 @@ export class UserLibrary {
             .all(this.userId)
         : this.db
             .prepare(
-              `SELECT ${PHOTO_COLUMNS} FROM photos
-               WHERE user_id = ? AND folder_id = ? ORDER BY id DESC`
+              `SELECT ${PHOTO_COLUMNS} FROM photos p
+               WHERE p.folder_id = :folder AND EXISTS (
+                 SELECT 1 FROM folders f WHERE f.id = :folder AND ${VISIBLE})
+               ORDER BY p.id DESC`
             )
-            .all(this.userId, folderId)
+            .all({ folder: folderId, me: this.userId })
     ) as PhotoRow[]
     return rows.map(toPhoto)
   }
 
+  /** A photo you saved, or one in a folder you can see. */
   photo(id: number): Photo | null {
     const row = this.db
       .prepare(
-        `SELECT ${PHOTO_COLUMNS} FROM photos WHERE id = ? AND user_id = ?`
+        `SELECT ${PHOTO_COLUMNS} FROM photos p
+         WHERE p.id = :id AND (p.user_id = :me OR EXISTS (
+           SELECT 1 FROM folders f WHERE f.id = p.folder_id AND ${VISIBLE}))`
       )
-      .get(id, this.userId) as PhotoRow | undefined
+      .get({ id, me: this.userId }) as PhotoRow | undefined
     return row ? toPhoto(row) : null
   }
 
-  /** A saved photo whose bytes or original have one of these hashes. */
+  /** One of your saved photos whose bytes or original have one of these hashes. */
   findByHash(...hashes: string[]): Photo | null {
     const marks = hashes.map(() => "?").join(", ")
     const row = this.db
@@ -762,8 +934,8 @@ export class UserLibrary {
   }
 
   /**
-   * Save a photo into a folder, or into the Images queue when `folderId` is
-   * null, unless the same picture is already saved anywhere.
+   * Save a photo into a folder you can see, or into your Images when
+   * `folderId` is null, unless you already saved the same picture.
    */
   addPhoto(
     folderId: number | null,
@@ -797,18 +969,20 @@ export class UserLibrary {
     return { saved: true, photo: this.photo(Number(lastInsertRowid))! }
   }
 
-  /** The photo's file or thumbnail bytes, or null if it is gone. */
+  /** A photo's file or thumbnail bytes, if you can see it. */
   bytes(id: number, which: "data" | "thumb"): Uint8Array | null {
+    if (!this.photo(id)) return null
     const column = which === "data" ? "data" : "thumb"
     const row = this.db
-      .prepare(
-        `SELECT ${column} AS bytes FROM photos WHERE id = ? AND user_id = ?`
-      )
-      .get(id, this.userId) as { bytes: Uint8Array } | undefined
+      .prepare(`SELECT ${column} AS bytes FROM photos WHERE id = ?`)
+      .get(id) as { bytes: Uint8Array } | undefined
     return row?.bytes ?? null
   }
 
-  /** Rename a photo, or move it to another folder or (null) the queue. */
+  /**
+   * Rename a photo you saved, or move it to a folder you can see or (null)
+   * back to your Images.
+   */
   updatePhoto(
     id: number,
     change: { name?: string; folderId?: number | null }
@@ -824,11 +998,15 @@ export class UserLibrary {
     return this.photo(id)
   }
 
+  /** Delete a photo you saved, or any photo in one of your folders. */
   deletePhoto(id: number): boolean {
     return (
       this.db
-        .prepare("DELETE FROM photos WHERE id = ? AND user_id = ?")
-        .run(id, this.userId).changes > 0
+        .prepare(
+          `DELETE FROM photos WHERE id = :id AND (user_id = :me OR folder_id IN (
+             SELECT id FROM folders WHERE user_id = :me))`
+        )
+        .run({ id, me: this.userId }).changes > 0
     )
   }
 }
