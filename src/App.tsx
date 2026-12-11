@@ -7,7 +7,8 @@ import { Filmstrip } from "@/components/filmstrip"
 import { Toaster } from "@/components/ui/sonner"
 import { clampQuality, formatFor } from "@/lib/format"
 import { download, loadImage } from "@/lib/image"
-import { createItem, exportAll, type Item } from "@/lib/items"
+import { createItem, exportAll, restoreItem, type Item } from "@/lib/items"
+import { loadSession, saveSession, toStored } from "@/lib/session"
 
 const QUALITY_KEY = "nightglow.quality"
 
@@ -44,6 +45,53 @@ export function App() {
     }
   }, [quality])
   const inputRef = React.useRef<HTMLInputElement>(null)
+  /** False until the saved batch has been brought back, so it is not overwritten. */
+  const [restored, setRestored] = React.useState(false)
+
+  // Bring back the batch from before a refresh, if it is under a day old.
+  React.useEffect(() => {
+    let cancelled = false
+    const restore = async () => {
+      const session = await loadSession()
+      if (!session || cancelled) return
+      setOpening((count) => count + session.items.length)
+      const back: Item[] = []
+      for (const stored of session.items) {
+        try {
+          back.push(await restoreItem(stored))
+        } catch {
+          // A photo this browser can no longer open is left behind.
+        } finally {
+          setOpening((count) => count - 1)
+        }
+      }
+      if (cancelled || back.length === 0) return
+      setItems((list) => [...back, ...list])
+      setSelectedId((id) => id ?? (back[session.selected] ?? back[0]).id)
+      setApplyAll(session.applyAll)
+    }
+    restore()
+      .catch(() => {
+        // Storage unavailable (private browsing). Start empty.
+      })
+      .finally(() => {
+        if (!cancelled) setRestored(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  // Keep the batch saved for a day, a moment after each change.
+  React.useEffect(() => {
+    if (!restored) return
+    const timer = setTimeout(() => {
+      saveSession(toStored(items, selectedId, applyAll)).catch(() => {
+        // Storage full or unavailable. The app keeps working without it.
+      })
+    }, 400)
+    return () => clearTimeout(timer)
+  }, [restored, items, selectedId, applyAll])
 
   const selected = items.find((item) => item.id === selectedId) ?? null
   const selectedFile = selected?.file ?? null

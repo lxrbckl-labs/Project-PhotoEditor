@@ -18,6 +18,9 @@ no server side, only static files.
 - **Apply to all** makes the crop shape, the Night glow switch and Shuffle act
   on every photo at once. Each photo still gets its own random roll.
 - **Download all** saves every photo, at the same Quality, inside one zip file.
+- **Survives a refresh.** The open photos and their edits are kept in this
+  browser's storage (IndexedDB) and come back after a refresh or a closed tab,
+  for a day after the last change. They still never leave the device.
 
 ## The night glow look
 
@@ -40,6 +43,7 @@ ranges there to change how far a shuffle can stray.
 | --- | --- |
 | `src/lib/look.ts` | The look's values, their ranges, and the random roll |
 | `src/lib/renderer.ts` | WebGL 2 renderer: shaders, preview and PNG/JPEG export |
+| `src/lib/session.ts` | Keeping the open batch for a day across refreshes (IndexedDB) |
 | `src/lib/format.ts` | The Quality slider: PNG at 100%, JPEG below |
 | `src/lib/crop.ts` | Crop maths in image pixels (no DOM) |
 | `src/lib/image.ts` | Decoding a photo and downloading the result |

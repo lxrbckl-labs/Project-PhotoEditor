@@ -71,6 +71,18 @@ export async function createItem(file: File): Promise<Item> {
   }
 }
 
+/** Rebuild a photo saved by the session store, with its edits kept. */
+export async function restoreItem(
+  stored: Omit<Item, "id" | "thumb">
+): Promise<Item> {
+  const bitmap = await loadImage(stored.file)
+  try {
+    return { ...stored, id: nextId++, thumb: await thumbnail(bitmap) }
+  } finally {
+    bitmap.close()
+  }
+}
+
 /** The file name a photo is saved under. */
 export function exportName(item: Item, format: Format): string {
   const stem = item.name.replace(/\.[^.]+$/, "") || "photo"
