@@ -10,7 +10,6 @@ import {
   MoonStarIcon,
   SunIcon,
   SaveIcon,
-  DicesIcon,
 } from "lucide-react"
 import { toast } from "sonner"
 
@@ -37,7 +36,6 @@ import { formatBytes, formatFor, MAX_QUALITY, MIN_QUALITY } from "@/lib/format"
 import { download } from "@/lib/image"
 import { exportName, RATIOS, type Item } from "@/lib/items"
 import { FOLDER_COLORS, type Folder } from "@/lib/library"
-import { randomLook } from "@/lib/look"
 import { Renderer } from "@/lib/renderer"
 import { cn } from "@/lib/utils"
 import { addStamp } from "../../shared/marker.ts"
@@ -74,6 +72,9 @@ type EditorProps = {
    */
   onStore: (target: Folder | null | "new", all: boolean) => void
 }
+
+/** Height kept free under the photo for its details chip, in pixels. */
+const DETAILS_ROOM = 28
 
 /** Largest size at which the photo fits the space, keeping its shape. */
 function contain(image: Size, space: Size): Size {
@@ -145,7 +146,9 @@ export function Editor({
           h:
             stage.clientHeight -
             parseFloat(style.paddingTop) -
-            parseFloat(style.paddingBottom),
+            parseFloat(style.paddingBottom) -
+            // Room under the photo for its details chip.
+            DETAILS_ROOM,
         })
       )
     }
@@ -272,6 +275,27 @@ export function Editor({
               className="absolute inset-0 size-full opacity-60 blur-sm"
             />
           )}
+          {/* About the picture that will be saved: just under its bottom
+              right corner, clear of the crop handle there. */}
+          <div
+            className="pointer-events-none absolute top-full right-0 mt-2 flex items-center gap-1.5 rounded-md border border-input bg-input/30 px-2 py-1 text-[11px] leading-none whitespace-nowrap text-muted-foreground tabular-nums backdrop-blur-[10px] backdrop-grayscale"
+            data-testid="photo-details"
+          >
+            <span data-testid="crop-size">
+              {pixels.w} × {pixels.h}
+            </span>
+            <span aria-hidden>·</span>
+            <span>
+              {format.label}
+              {format.label === "PNG" ? " lossless" : ""}
+            </span>
+            {estimate !== null && (
+              <>
+                <span aria-hidden>·</span>
+                <span>≈{formatBytes(estimate)}</span>
+              </>
+            )}
+          </div>
         </div>
       </div>
 
@@ -323,17 +347,6 @@ export function Editor({
             pressed={enabled}
             onClick={() => onPatch({ enabled: !enabled }, applyAll)}
           />
-          <ActionButton
-            icon={<DicesIcon />}
-            label={many && applyAll ? "Shuffle all" : "Shuffle"}
-            title={
-              many && applyAll
-                ? "Roll a new random look for every photo"
-                : "Roll a new random look"
-            }
-            disabled={!enabled}
-            onClick={() => onPatch(() => ({ look: randomLook() }), applyAll)}
-          />
           {many && (
             <ActionButton
               icon={<LayersIcon />}
@@ -355,16 +368,11 @@ export function Editor({
               onValueChange={([value]) => onQuality(value)}
               aria-label="Quality"
             />
-            <ActionText className="min-w-28" data-testid="quality">
-              {quality}% {format.label}
-              {format.label === "PNG" ? " · lossless" : ""}
-              {estimate === null ? "" : ` · ≈${formatBytes(estimate)}`}
+            <ActionText className="w-9 text-right" data-testid="quality">
+              {quality}%
             </ActionText>
           </div>
           <ActionSpacer />
-          <ActionText className="hidden @4xl:block" data-testid="crop-size">
-            {pixels.w} × {pixels.h}
-          </ActionText>
           <ActionDivider />
           {folders !== null && (
             <div className="flex shrink-0 items-center" data-testid="save">
@@ -450,8 +458,11 @@ export function Editor({
             </div>
           )}
           <ActionButton
+            primary
+            className="ml-1"
             icon={<DownloadIcon />}
-            label={exporting ? "Downloading…" : `Download ${format.label}`}
+            label={exporting ? "Downloading…" : "Download"}
+            title={`Download as ${format.label}`}
             disabled={exporting || !bitmap}
             onClick={save}
           />
