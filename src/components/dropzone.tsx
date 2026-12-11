@@ -19,7 +19,7 @@ export function Dropzone({ active, busy, onPick }: DropzoneProps) {
         type="button"
         onClick={onPick}
         className={cn(
-          "flex w-full cursor-pointer flex-col items-center gap-4 rounded-2xl border border-dashed px-8 py-12 text-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          "flex h-80 w-full cursor-pointer flex-col items-center justify-center gap-4 rounded-2xl border border-dashed px-8 text-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
           active
             ? "border-primary bg-primary/5"
             : "border-border hover:border-muted-foreground/60 hover:bg-muted/40"

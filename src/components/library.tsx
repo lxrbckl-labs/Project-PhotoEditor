@@ -125,8 +125,10 @@ export function Library({
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-center gap-8 px-4 py-8 sm:px-6">
-        {children}
-        <div>
+        <div
+          data-testid="library-panel"
+          className="flex flex-col rounded-2xl border p-4 sm:p-5"
+        >
           {open ? (
             <FolderView
               folder={open}
@@ -139,7 +141,7 @@ export function Library({
               onPrompt={onPrompt}
             />
           ) : (
-            <section className="space-y-4">
+            <section className="flex flex-1 flex-col gap-4">
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-medium">Folders</h2>
                 {available && (
@@ -165,7 +167,7 @@ export function Library({
                 <button
                   type="button"
                   onClick={newFolder}
-                  className="w-full rounded-xl border border-dashed px-6 py-10 text-sm text-muted-foreground hover:bg-muted/40"
+                  className="flex min-h-32 w-full flex-1 items-center justify-center rounded-xl px-6 text-sm text-muted-foreground hover:bg-muted/40"
                 >
                   No folders yet. Make one to keep photos for upcoming posts.
                 </button>
@@ -188,6 +190,7 @@ export function Library({
             </section>
           )}
         </div>
+        {children}
       </div>
     </div>
   )
@@ -376,7 +379,7 @@ function FolderView({
   const others = folders.filter((other) => other.id !== folder.id)
 
   return (
-    <section className="space-y-4">
+    <section className="flex flex-1 flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="ghost" size="sm" onClick={onBack}>
           <ArrowLeftIcon />
@@ -434,7 +437,7 @@ function FolderView({
         <button
           type="button"
           onClick={() => inputRef.current?.click()}
-          className="w-full rounded-xl border border-dashed px-6 py-10 text-sm text-muted-foreground hover:bg-muted/40"
+          className="flex min-h-32 w-full flex-1 items-center justify-center rounded-xl px-6 text-sm text-muted-foreground hover:bg-muted/40"
         >
           Empty. Save edited photos here from the editor, or add photos.
         </button>
