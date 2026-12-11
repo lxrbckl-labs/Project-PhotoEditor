@@ -1,3 +1,5 @@
+import { toast } from "sonner"
+
 /** Most pixels we keep. Above this, phones run out of canvas memory. */
 const MAX_AREA = 16_000_000
 
@@ -38,14 +40,45 @@ export async function loadImage(file: Blob): Promise<ImageBitmap> {
   return resized
 }
 
-/** Hand a blob to the browser as a download. */
-export function download(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob)
+/** True when the app runs from the dev server on this Mac itself. */
+function onLocalDevServer() {
+  return (
+    import.meta.env.DEV &&
+    ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname)
+  )
+}
+
+/**
+ * Save a blob for the user.
+ *
+ * On the dev server at localhost the file is written straight into
+ * ~/Downloads by the server (see `saveToDownloads` in vite.config.ts), because
+ * Safari leaves in-page downloads stuck at "Zero KB — stopped". Everywhere
+ * else it is a normal browser download through a data: URL.
+ */
+export async function download(blob: Blob, filename: string) {
+  if (onLocalDevServer()) {
+    const response = await fetch(
+      `/__save?name=${encodeURIComponent(filename)}`,
+      { method: "POST", body: blob }
+    )
+    if (!response.ok) throw new Error(`Saving failed (${response.status}).`)
+    const { path } = (await response.json()) as { path: string }
+    toast.success(`Saved to Downloads: ${path.split("/").pop()}`)
+    return
+  }
+
+  const url = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.onerror = () =>
+      reject(reader.error ?? new Error("Could not read the file."))
+    reader.readAsDataURL(blob)
+  })
   const link = document.createElement("a")
   link.href = url
   link.download = filename
   document.body.appendChild(link)
   link.click()
   link.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }

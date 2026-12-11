@@ -78,7 +78,7 @@ export function App() {
     if (savingAll !== null) return
     setSavingAll(0)
     try {
-      download(await exportAll(items, setSavingAll), "nightglow.zip")
+      await download(await exportAll(items, setSavingAll), "nightglow.zip")
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))
     } finally {

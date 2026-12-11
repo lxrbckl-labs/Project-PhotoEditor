@@ -136,7 +136,7 @@ export function Editor({
     setExporting(true)
     try {
       const blob = await renderer.exportPng(look, enabled, pixels)
-      download(blob, exportName(item))
+      await download(blob, exportName(item))
       renderer.render(look, enabled)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))
