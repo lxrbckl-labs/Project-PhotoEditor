@@ -350,7 +350,7 @@ export function App() {
       />
       {/* No header bar: what it held floats in the corner, when needed. */}
       {(opening > 0 || selected) && (
-        <div className="absolute top-3 right-3 z-20 flex items-center gap-2 rounded-full border bg-background/60 py-1 pr-1 pl-3 backdrop-blur-[10px]">
+        <div className="absolute top-3 right-3 z-20 flex items-center gap-2 rounded-full border bg-background/60 py-1 pr-1 pl-3 backdrop-blur-[10px] backdrop-grayscale">
           {opening > 0 && (
             <span className="text-xs text-muted-foreground">
               Opening {opening} {opening === 1 ? "photo" : "photos"}…

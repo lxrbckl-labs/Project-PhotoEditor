@@ -140,7 +140,7 @@ export function Library({
       <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-center gap-8 px-4 py-8 sm:px-6">
         <div
           data-testid="library-panel"
-          className="flex flex-col rounded-2xl border bg-background/50 p-4 backdrop-blur-[10px] sm:p-5"
+          className="flex flex-col rounded-2xl border bg-background/50 p-4 backdrop-blur-[10px] backdrop-grayscale sm:p-5"
         >
           {open ? (
             <FolderView
