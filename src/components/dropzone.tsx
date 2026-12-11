@@ -1,6 +1,5 @@
 import { ImagePlusIcon } from "lucide-react"
 
-import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
 type DropzoneProps = {
@@ -36,9 +35,6 @@ export function Dropzone({ active, busy, onPick }: DropzoneProps) {
             One or many. Or paste, or choose files.
           </p>
         </div>
-        <Button asChild variant="secondary" size="sm">
-          <span>Choose photos</span>
-        </Button>
       </button>
     </div>
   )

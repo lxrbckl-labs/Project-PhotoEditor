@@ -142,15 +142,15 @@ export function Library({
             />
           ) : (
             <section className="flex flex-1 flex-col gap-4">
-              <div className="flex items-center gap-2">
-                <h2 className="text-sm font-medium">Folders</h2>
+              <div
+                className={
+                  folders?.length === 0
+                    ? "flex justify-center"
+                    : "flex justify-end"
+                }
+              >
                 {available && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="ml-auto"
-                    onClick={newFolder}
-                  >
+                  <Button variant="outline" size="sm" onClick={newFolder}>
                     <FolderPlusIcon />
                     New folder
                   </Button>
@@ -163,15 +163,7 @@ export function Library({
                 </p>
               ) : folders === null ? (
                 <p className="text-sm text-muted-foreground">Loading…</p>
-              ) : folders.length === 0 ? (
-                <button
-                  type="button"
-                  onClick={newFolder}
-                  className="flex min-h-32 w-full flex-1 items-center justify-center rounded-xl px-6 text-sm text-muted-foreground hover:bg-muted/40"
-                >
-                  No folders yet. Make one to keep photos for upcoming posts.
-                </button>
-              ) : (
+              ) : folders.length === 0 ? null : (
                 <div
                   className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
                   data-testid="folders"
