@@ -4,6 +4,7 @@ import { toast } from "sonner"
 import { Dropzone } from "@/components/dropzone"
 import { Editor, type Patch } from "@/components/editor"
 import { Filmstrip } from "@/components/filmstrip"
+import Heatwave from "@/components/heatwave"
 import { Library } from "@/components/library"
 import { PromptDialog, type Prompt } from "@/components/prompt-dialog"
 import { Button } from "@/components/ui/button"
@@ -339,8 +340,10 @@ export function App() {
   const pick = () => inputRef.current?.click()
 
   return (
-    <div className="flex h-svh flex-col bg-background text-foreground">
-      <header className="flex items-center gap-2 border-b px-4 py-3">
+    <div className="relative isolate flex h-svh flex-col bg-background text-foreground">
+      {/* The animated background, behind everything else. */}
+      <Heatwave className="!absolute inset-0 -z-10" aria-hidden="true" />
+      <header className="relative flex items-center gap-2 border-b bg-background/40 px-4 py-3 backdrop-blur-md">
         <span className="size-2.5 rounded-full bg-orange-400 shadow-[0_0_10px_2px_rgba(251,146,60,0.7)]" />
         <h1 className="text-sm font-medium tracking-tight">Photo Editor</h1>
         <div className="ml-auto flex items-center gap-3">
