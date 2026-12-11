@@ -29,7 +29,7 @@ export function ActionBar({
         <div
           role="toolbar"
           aria-label={label}
-          className="group/bar inline-flex min-w-full items-center gap-1 rounded-2xl border bg-background/60 p-1 shadow-sm backdrop-blur-md"
+          className="group/bar inline-flex min-w-full items-center gap-1 rounded-xl border border-input bg-input/30 p-1"
         >
           {children}
         </div>
@@ -40,7 +40,7 @@ export function ActionBar({
 
 /** A thin line between groups of actions. */
 export function ActionDivider() {
-  return <span aria-hidden className="mx-0.5 h-6 w-px shrink-0 bg-border" />
+  return <span aria-hidden className="mx-0.5 h-5 w-px shrink-0 bg-input" />
 }
 
 /** Pushes what follows to the bar's far end. */
@@ -87,12 +87,12 @@ export const ActionButton = React.forwardRef<
       aria-label={label}
       title={label}
       className={cn(
-        "inline-flex h-9 min-w-9 shrink-0 items-center justify-center gap-2 rounded-xl px-2.5 text-sm font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
+        "inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-2 rounded-lg px-2 text-sm font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
         primary
           ? "bg-primary text-primary-foreground hover:bg-primary/90"
           : tone === "danger"
             ? "text-destructive hover:bg-destructive/10"
-            : "text-foreground hover:bg-muted",
+            : "text-foreground hover:bg-input/50",
         className
       )}
       {...rest}
