@@ -21,12 +21,17 @@ import {
 } from "@/lib/items"
 import {
   createFolder,
+  DuplicateError,
+  isSaved,
+  listAllPhotos,
   listFolders,
   reorderFolders,
   storePhoto,
   type Folder,
+  type Photo,
 } from "@/lib/library"
 import { loadSession, saveSession, toStored } from "@/lib/session"
+import { readStamp } from "../shared/marker.ts"
 
 const QUALITY_KEY = "nightglow.quality"
 
@@ -61,15 +66,24 @@ export function App() {
   const [libraryUp, setLibraryUp] = React.useState(true)
   const [storing, setStoring] = React.useState<number | null>(null)
   const [prompt, setPrompt] = React.useState<Prompt | null>(null)
+  /** Every saved photo, newest first (the Images queue), null while loading. */
+  const [photos, setPhotos] = React.useState<Photo[] | null>(null)
+  /** The latest photos and batch, for checks inside long-lived callbacks. */
+  const photosRef = React.useRef<Photo[] | null>(null)
+  const itemsRef = React.useRef<Item[]>([])
 
+  /** Load the folders and the Images queue again. */
   const refreshFolders = React.useCallback(() => {
-    listFolders()
-      .then((list) => {
-        setFolders(list)
+    Promise.all([listFolders(), listAllPhotos()])
+      .then(([folderList, photoList]) => {
+        setFolders(folderList)
+        setPhotos(photoList)
+        photosRef.current = photoList
         setLibraryUp(true)
       })
       .catch(() => {
         setFolders([])
+        setPhotos([])
         setLibraryUp(false)
       })
   }, [])
@@ -154,19 +168,44 @@ export function App() {
     return () => clearTimeout(timer)
   }, [restored, items, selectedId, applyAll])
 
+  React.useEffect(() => {
+    itemsRef.current = items
+  }, [items])
+
   const selected = items.find((item) => item.id === selectedId) ?? null
   const selectedFile = selected?.file ?? null
 
-  /** Add photos to the batch, one at a time so memory stays flat. */
-  const add = React.useCallback(async (files: File[], glowOff = false) => {
+  /**
+   * Add photos to the batch, one at a time so memory stays flat. A picture
+   * this app already edited is refused: it carries Photo Editor's mark, or
+   * it is already saved in the library, or it is already in the batch.
+   */
+  const add = React.useCallback(async (files: File[]) => {
     if (files.length === 0) return
     setView("editor")
     setOpening((count) => count + files.length)
     let failed = 0
+    let ours = 0
+    const added = new Set<string>()
     for (const file of files) {
       try {
-        const created = await createItem(file)
-        const item = glowOff ? { ...created, enabled: false } : created
+        if (readStamp(new Uint8Array(await file.arrayBuffer()))) {
+          ours++
+          continue
+        }
+        const item = await createItem(file)
+        const hash = item.sourceHash
+        if (
+          hash &&
+          (isSaved(photosRef.current, hash) ||
+            added.has(hash) ||
+            itemsRef.current.some((open) => open.sourceHash === hash))
+        ) {
+          URL.revokeObjectURL(item.thumb)
+          ours++
+          continue
+        }
+        if (hash) added.add(hash)
         setItems((list) => [...list, item])
         setSelectedId((id) => id ?? item.id)
       } catch {
@@ -174,6 +213,13 @@ export function App() {
       } finally {
         setOpening((count) => count - 1)
       }
+    }
+    if (ours > 0) {
+      toast.error(
+        ours === 1
+          ? "That picture was already edited here (or is already open), so it can't be edited again."
+          : `${ours} pictures were already edited here (or are already open), so they can't be edited again.`
+      )
     }
     if (failed > 0) {
       toast.error(
@@ -226,36 +272,58 @@ export function App() {
     }
   }
 
-  /** Photos from a folder. Ones saved with a look open with the glow off. */
-  const openStored = async (photos: { file: File; edited: boolean }[]) => {
-    await add(
-      photos.filter((photo) => photo.edited).map((photo) => photo.file),
-      true
+  /**
+   * Save the selected photo, or every photo, into `folder` or (null) the
+   * Images queue. Only pictures with a look applied are saved, each once:
+   * ones already saved, here or anywhere in the library, are skipped.
+   */
+  const storeInto = async (folder: Folder | null, all: boolean) => {
+    const chosen = all ? items : items.filter((item) => item.id === selectedId)
+    if (storing !== null || chosen.length === 0) return
+    const plain = chosen.filter((item) => !item.enabled).length
+    const list = chosen.filter(
+      (item) => item.enabled && !isSaved(photosRef.current, item.sourceHash)
     )
-    await add(
-      photos.filter((photo) => !photo.edited).map((photo) => photo.file)
-    )
-  }
-
-  /** Render the selected photo, or all of them, into a folder. */
-  const storeInto = async (folder: Folder, all: boolean) => {
-    const list = all ? items : items.filter((item) => item.id === selectedId)
-    if (storing !== null || list.length === 0) return
+    let duplicates = chosen.length - plain - list.length
+    let saved = 0
     const format = formatFor(quality)
+    const where = folder?.name ?? "Images"
     setStoring(0)
     try {
       await renderEach(list, format, async (item, data, index) => {
-        await storePhoto(
-          folder.id,
-          data,
-          exportName(item, format),
-          item.enabled
-        )
+        try {
+          await storePhoto(
+            folder?.id ?? null,
+            data,
+            exportName(item, format),
+            true,
+            item.file
+          )
+          saved++
+        } catch (error) {
+          if (!(error instanceof DuplicateError)) throw error
+          duplicates++
+        }
         setStoring(index + 1)
       })
-      toast.success(
-        `Saved ${list.length === 1 ? "to" : `${list.length} photos to`} ${folder.name}`
-      )
+      if (saved > 0)
+        toast.success(
+          saved === 1
+            ? `Saved to ${where}`
+            : `Saved ${saved} photos to ${where}`
+        )
+      if (duplicates > 0)
+        toast.error(
+          duplicates === 1
+            ? "Already saved: a picture is saved only once."
+            : `${duplicates} were already saved: a picture is saved only once.`
+        )
+      if (plain > 0)
+        toast.error(
+          plain === 1
+            ? "Not saved: turn on Night glow first. Only edited pictures are kept."
+            : `${plain} not saved: turn on Night glow first. Only edited pictures are kept.`
+        )
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))
     } finally {
@@ -264,8 +332,9 @@ export function App() {
     }
   }
 
-  const store = (folder: Folder | null, all: boolean) => {
-    if (folder) return void storeInto(folder, all)
+  /** The editor's Save: into a folder, the queue (null), or a new folder. */
+  const store = (target: Folder | null | "new", all: boolean) => {
+    if (target !== "new") return void storeInto(target, all)
     setPrompt({
       title: "New folder",
       initial: "",
@@ -392,6 +461,7 @@ export function App() {
             onSaveAll={saveAll}
             folders={libraryUp ? folders : null}
             storing={storing}
+            saved={isSaved(photos, selected.sourceHash)}
             onStore={store}
           />
           <Filmstrip
@@ -407,7 +477,7 @@ export function App() {
           folders={folders}
           available={libraryUp}
           onChanged={refreshFolders}
-          onOpen={(photos) => void openStored(photos)}
+          photos={photos}
           onPrompt={setPrompt}
           onReorder={reorder}
         >

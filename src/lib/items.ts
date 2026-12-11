@@ -1,5 +1,7 @@
 import { fitRatio, toPixels, type Rect, type Size } from "./crop"
 import { loadImage } from "./image"
+import { addStamp } from "../../shared/marker.ts"
+import { hashFile } from "./library"
 import { randomLook, type Look } from "./look"
 import { Renderer } from "./renderer"
 import { uniqueNames, zip } from "./zip"
@@ -30,6 +32,11 @@ export type Item = {
   enabled: boolean
   ratioKey: string
   crop: Rect
+  /**
+   * SHA-256 of the original file, to tell whether this picture is already
+   * saved in the library. Missing where the browser cannot hash.
+   */
+  sourceHash?: string
 }
 
 const THUMB_SIDE = 160
@@ -65,6 +72,7 @@ export async function createItem(file: File): Promise<Item> {
       enabled: true,
       ratioKey: "free",
       crop: fitRatio(size, null),
+      sourceHash: (await hashFile(file)) ?? undefined,
     }
   } finally {
     bitmap.close()
@@ -77,7 +85,13 @@ export async function restoreItem(
 ): Promise<Item> {
   const bitmap = await loadImage(stored.file)
   try {
-    return { ...stored, id: nextId++, thumb: await thumbnail(bitmap) }
+    return {
+      ...stored,
+      id: nextId++,
+      thumb: await thumbnail(bitmap),
+      sourceHash:
+        stored.sourceHash ?? (await hashFile(stored.file)) ?? undefined,
+    }
   } finally {
     bitmap.close()
   }
@@ -91,7 +105,9 @@ export function exportName(item: Item, format: Format): string {
 
 /**
  * Render every item at full resolution in `format`, one at a time so memory
- * stays flat, and hand each result to `onEach` as it is ready.
+ * stays flat, and hand each result to `onEach` as it is ready. A result with
+ * a look applied carries Photo Editor's mark (shared/marker.ts), so it is
+ * never edited twice and is allowed into the library.
  */
 export async function renderEach(
   items: Item[],
@@ -107,12 +123,14 @@ export async function renderEach(
       } finally {
         bitmap.close()
       }
-      const data = await renderer.exportImage(
+      const rendered = await renderer.exportImage(
         item.look,
         item.enabled,
         toPixels(item.crop, item.size),
         format
       )
+      // Only a picture with a look applied is ours, so only that is stamped.
+      const data = item.enabled ? await addStamp(rendered, item.look) : rendered
       await onEach(item, data, index)
     }
   } finally {

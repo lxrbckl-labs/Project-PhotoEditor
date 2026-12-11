@@ -1,12 +1,23 @@
+import { createHash } from "node:crypto"
 import { mkdirSync, renameSync, rmSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 
 /**
- * The photo library: folders of saved photos in one SQLite file. Photos are
- * stored inside the database with a small thumbnail each, so the whole
- * library is a single file that is easy to copy somewhere safe.
+ * The photo library: saved photos, each in one folder or in none (the
+ * Images queue), in one SQLite file. Photos are stored inside the database
+ * with a small thumbnail each, so the whole library is a single file that is
+ * easy to copy somewhere safe.
+ *
+ * A picture is saved once: every photo keeps the SHA-256 of its own bytes
+ * and of the original it was edited from, and a new photo whose bytes or
+ * original match any of those, in any folder or none, is refused.
  */
+
+/** SHA-256 of some bytes, as hex. */
+export function sha256(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex")
+}
 
 /**
  * The colours a folder can be, named after the Heatwave background's palette
@@ -44,13 +55,18 @@ export const PREVIEW_COUNT = 3
 
 export type Photo = {
   id: number
-  folderId: number
+  /** Its folder, or null while it is only in the Images queue. */
+  folderId: number | null
   name: string
   type: string
   bytes: number
   /** True when it was saved from the editor with a look applied. */
   edited: boolean
   createdAt: number
+  /** SHA-256 of the stored bytes. */
+  hash: string
+  /** SHA-256 of the original it was made from (its own hash if uploaded as is). */
+  sourceHash: string
 }
 
 export type NewPhoto = {
@@ -59,7 +75,13 @@ export type NewPhoto = {
   data: Uint8Array
   thumb: Uint8Array
   edited: boolean
+  /** The original the photo was edited from; leave out when it is the original. */
+  source?: Uint8Array
 }
+
+/** What saving a photo did: saved it, or found the same picture already saved. */
+export type AddResult =
+  { saved: true; photo: Photo } | { saved: false; existing: Photo }
 
 /** Longest name we keep for a folder or photo. */
 export const MAX_NAME = 120
@@ -74,13 +96,37 @@ export function cleanName(raw: unknown): string | null {
 
 type PhotoRow = {
   id: number
-  folder_id: number
+  folder_id: number | null
   name: string
   type: string
   bytes: number
   edited: number
   created_at: number
+  hash: string
+  source_hash: string
 }
+
+const PHOTO_COLUMNS =
+  "id, folder_id, name, type, bytes, edited, created_at, hash, source_hash"
+
+const PHOTOS_TABLE = `
+  CREATE TABLE IF NOT EXISTS photos (
+    id INTEGER PRIMARY KEY,
+    folder_id INTEGER REFERENCES folders(id) ON DELETE SET NULL,
+    name TEXT NOT NULL,
+    type TEXT NOT NULL,
+    bytes INTEGER NOT NULL,
+    edited INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    hash TEXT NOT NULL DEFAULT '',
+    source_hash TEXT NOT NULL DEFAULT '',
+    data BLOB NOT NULL,
+    thumb BLOB NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS photos_folder ON photos(folder_id, id);
+  CREATE INDEX IF NOT EXISTS photos_hash ON photos(hash);
+  CREATE INDEX IF NOT EXISTS photos_source_hash ON photos(source_hash);
+`
 
 function toPhoto(row: PhotoRow): Photo {
   return {
@@ -91,6 +137,8 @@ function toPhoto(row: PhotoRow): Photo {
     bytes: row.bytes,
     edited: row.edited === 1,
     createdAt: row.created_at,
+    hash: row.hash,
+    sourceHash: row.source_hash,
   }
 }
 
@@ -108,19 +156,9 @@ export class Library {
         name TEXT NOT NULL,
         created_at INTEGER NOT NULL
       );
-      CREATE TABLE IF NOT EXISTS photos (
-        id INTEGER PRIMARY KEY,
-        folder_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
-        name TEXT NOT NULL,
-        type TEXT NOT NULL,
-        bytes INTEGER NOT NULL,
-        edited INTEGER NOT NULL DEFAULT 0,
-        created_at INTEGER NOT NULL,
-        data BLOB NOT NULL,
-        thumb BLOB NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS photos_folder ON photos(folder_id, id);
     `)
+    this.migratePhotos()
+    this.db.exec(PHOTOS_TABLE)
     // Folders are ordered by hand (drag and drop). Libraries made before
     // that keep their creation order.
     const columns = this.db.prepare("PRAGMA table_info(folders)").all() as {
@@ -145,6 +183,48 @@ export class Library {
         .prepare("SELECT id FROM folders ORDER BY position, id")
         .all() as { id: number }[]
       ids.forEach(({ id }, index) => update.run(COLOR_NAMES[index % 5], id))
+    }
+  }
+
+  /**
+   * Libraries from before the Images queue had every photo in a folder and
+   * no hashes. Rebuild the table so a photo can be in no folder (and lands
+   * back in the queue when its folder is deleted), and hash what is there.
+   */
+  private migratePhotos() {
+    const columns = this.db.prepare("PRAGMA table_info(photos)").all() as {
+      name: string
+    }[]
+    if (columns.length === 0 || columns.some((c) => c.name === "hash")) return
+    this.db.exec("PRAGMA foreign_keys = OFF; BEGIN")
+    try {
+      this.db.exec(`
+        ALTER TABLE photos RENAME TO photos_old;
+        DROP INDEX IF EXISTS photos_folder;
+        ${PHOTOS_TABLE}
+        INSERT INTO photos
+          (id, folder_id, name, type, bytes, edited, created_at, data, thumb)
+          SELECT id, folder_id, name, type, bytes, edited, created_at, data, thumb
+          FROM photos_old;
+        DROP TABLE photos_old;
+      `)
+      const rows = this.db.prepare("SELECT id, data FROM photos").all() as {
+        id: number
+        data: Uint8Array
+      }[]
+      const update = this.db.prepare(
+        "UPDATE photos SET hash = ?, source_hash = ? WHERE id = ?"
+      )
+      for (const row of rows) {
+        const hash = sha256(row.data)
+        update.run(hash, hash, row.id)
+      }
+      this.db.exec("COMMIT")
+    } catch (error) {
+      this.db.exec("ROLLBACK")
+      throw error
+    } finally {
+      this.db.exec("PRAGMA foreign_keys = ON")
     }
   }
 
@@ -224,39 +304,71 @@ export class Library {
     return true
   }
 
-  /** Delete a folder and every photo in it. False if there was no such folder. */
+  /**
+   * Delete a folder. Its photos are kept and go back to the Images queue.
+   * False if there was no such folder.
+   */
   deleteFolder(id: number): boolean {
     return (
       this.db.prepare("DELETE FROM folders WHERE id = ?").run(id).changes > 0
     )
   }
 
-  photos(folderId: number): Photo[] {
-    const rows = this.db
-      .prepare(
-        `SELECT id, folder_id, name, type, bytes, edited, created_at
-         FROM photos WHERE folder_id = ? ORDER BY id DESC`
-      )
-      .all(folderId) as PhotoRow[]
+  /** Every photo, newest first, or only one folder's. */
+  photos(folderId?: number): Photo[] {
+    const rows = (
+      folderId === undefined
+        ? this.db
+            .prepare(`SELECT ${PHOTO_COLUMNS} FROM photos ORDER BY id DESC`)
+            .all()
+        : this.db
+            .prepare(
+              `SELECT ${PHOTO_COLUMNS} FROM photos
+               WHERE folder_id = ? ORDER BY id DESC`
+            )
+            .all(folderId)
+    ) as PhotoRow[]
     return rows.map(toPhoto)
   }
 
   photo(id: number): Photo | null {
     const row = this.db
-      .prepare(
-        `SELECT id, folder_id, name, type, bytes, edited, created_at
-         FROM photos WHERE id = ?`
-      )
+      .prepare(`SELECT ${PHOTO_COLUMNS} FROM photos WHERE id = ?`)
       .get(id) as PhotoRow | undefined
     return row ? toPhoto(row) : null
   }
 
-  addPhoto(folderId: number, photo: NewPhoto, now = Date.now()): Photo {
+  /** A saved photo whose bytes or original have one of these hashes. */
+  findByHash(...hashes: string[]): Photo | null {
+    const marks = hashes.map(() => "?").join(", ")
+    const row = this.db
+      .prepare(
+        `SELECT ${PHOTO_COLUMNS} FROM photos
+         WHERE hash IN (${marks}) OR source_hash IN (${marks}) LIMIT 1`
+      )
+      .get(...hashes, ...hashes) as PhotoRow | undefined
+    return row ? toPhoto(row) : null
+  }
+
+  /**
+   * Save a photo into a folder, or into the Images queue when `folderId` is
+   * null, unless the same picture is already saved anywhere.
+   */
+  addPhoto(
+    folderId: number | null,
+    photo: NewPhoto,
+    now = Date.now()
+  ): AddResult {
+    const hash = sha256(photo.data)
+    const sourceHash = photo.source ? sha256(photo.source) : hash
+    const existing = this.findByHash(hash, sourceHash)
+    if (existing) return { saved: false, existing }
     const { lastInsertRowid } = this.db
       .prepare(
         `INSERT INTO photos
-           (folder_id, name, type, bytes, edited, created_at, data, thumb)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+           (folder_id, name, type, bytes, edited, created_at, hash,
+            source_hash, data, thumb)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         folderId,
@@ -265,10 +377,12 @@ export class Library {
         photo.data.byteLength,
         photo.edited ? 1 : 0,
         now,
+        hash,
+        sourceHash,
         photo.data,
         photo.thumb
       )
-    return this.photo(Number(lastInsertRowid))!
+    return { saved: true, photo: this.photo(Number(lastInsertRowid))! }
   }
 
   /** The photo's file or thumbnail bytes, or null if it is gone. */
@@ -280,10 +394,10 @@ export class Library {
     return row?.bytes ?? null
   }
 
-  /** Rename a photo or move it to another folder. */
+  /** Rename a photo, or move it to another folder or (null) the queue. */
   updatePhoto(
     id: number,
-    change: { name?: string; folderId?: number }
+    change: { name?: string; folderId?: number | null }
   ): Photo | null {
     if (change.name !== undefined)
       this.db

@@ -1,3 +1,7 @@
+import { crc32 } from "../../shared/crc32.ts"
+
+export { crc32 }
+
 /**
  * A minimal zip writer. Files are stored without compression, which is the
  * right choice for PNGs (already compressed) and keeps this to one page.
@@ -5,25 +9,6 @@
  */
 
 export type ZipEntry = { name: string; data: Blob }
-
-const CRC_TABLE = (() => {
-  const table = new Uint32Array(256)
-  for (let n = 0; n < 256; n++) {
-    let c = n
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
-    table[n] = c >>> 0
-  }
-  return table
-})()
-
-/** The CRC-32 checksum zip uses. */
-export function crc32(bytes: Uint8Array): number {
-  let crc = 0xffffffff
-  for (let i = 0; i < bytes.length; i++) {
-    crc = CRC_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8)
-  }
-  return (crc ^ 0xffffffff) >>> 0
-}
 
 /** Make names unique by adding -2, -3 and so on before the extension. */
 export function uniqueNames(names: string[]): string[] {

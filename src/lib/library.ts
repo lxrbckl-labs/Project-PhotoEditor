@@ -37,25 +37,42 @@ export type Folder = {
 
 export type Photo = {
   id: number
-  folderId: number
+  /** Its folder, or null while it is only in the Images queue. */
+  folderId: number | null
   name: string
   type: string
   bytes: number
   /** True when it was saved from the editor with a look applied. */
   edited: boolean
   createdAt: number
+  /** SHA-256 of the stored bytes. */
+  hash: string
+  /** SHA-256 of the original it was made from. */
+  sourceHash: string
+}
+
+/** Thrown when a picture is already saved; `photo` is the saved one. */
+export class DuplicateError extends Error {
+  readonly photo: Photo
+  constructor(message: string, photo: Photo) {
+    super(message)
+    this.photo = photo
+  }
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, init)
   if (!response.ok) {
     let message = `The library answered ${response.status}.`
+    let body: { error?: string; photo?: Photo } = {}
     try {
-      const body = (await response.json()) as { error?: string }
+      body = (await response.json()) as typeof body
       if (body.error) message = body.error
     } catch {
       // Not JSON: keep the status message.
     }
+    if (response.status === 409 && body.photo)
+      throw new DuplicateError(message, body.photo)
     throw new Error(message)
   }
   return (response.status === 204 ? undefined : await response.json()) as T
@@ -83,11 +100,14 @@ export const setFolderColor = (id: number, color: FolderColor) =>
 export const deleteFolder = (id: number) =>
   call<void>(`/folders/${id}`, { method: "DELETE" })
 
+/** Every saved photo, newest first: the Images queue. */
+export const listAllPhotos = () => call<Photo[]>("/photos")
 export const listPhotos = (folderId: number) =>
   call<Photo[]>(`/folders/${folderId}/photos`)
+/** Rename a photo, or move it to a folder or (null) back to the queue. */
 export const updatePhoto = (
   id: number,
-  change: { name?: string; folderId?: number }
+  change: { name?: string; folderId?: number | null }
 ) => call<Photo>(`/photos/${id}`, json("PATCH", change))
 export const deletePhoto = (id: number) =>
   call<void>(`/photos/${id}`, { method: "DELETE" })
@@ -121,22 +141,48 @@ export async function makeThumb(file: Blob): Promise<Blob> {
   }
 }
 
-/** Store a photo in a folder. `edited` marks one saved with a look applied. */
+/**
+ * Save a photo into a folder, or into the Images queue when `folderId` is
+ * null. `edited` marks one saved with a look applied; `source` is the
+ * original it was edited from, so the same picture is never saved twice.
+ * Throws DuplicateError when it is already saved, in any folder or none.
+ */
 export async function storePhoto(
-  folderId: number,
+  folderId: number | null,
   file: Blob,
   name: string,
-  edited: boolean
+  edited: boolean,
+  source?: Blob
 ): Promise<Photo> {
   const form = new FormData()
   form.set("file", file, name)
   form.set("thumb", await makeThumb(file), "thumb.jpg")
   form.set("name", name)
   form.set("edited", String(edited))
-  return call<Photo>(`/folders/${folderId}/photos`, {
-    method: "POST",
-    body: form,
-  })
+  if (source) form.set("source", source, "source")
+  const query = folderId === null ? "" : `?folderId=${folderId}`
+  return call<Photo>(`/photos${query}`, { method: "POST", body: form })
+}
+
+/**
+ * SHA-256 of a file as hex, or null where the browser does not offer it
+ * (pages served over plain http to another device). The server checks for
+ * duplicates either way; this lets the editor know before saving.
+ */
+export async function hashFile(file: Blob): Promise<string | null> {
+  if (!globalThis.crypto?.subtle) return null
+  const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer())
+  return [...new Uint8Array(digest)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("")
+}
+
+/** True when a photo with this original or these bytes is already saved. */
+export function isSaved(photos: Photo[] | null, hash: string | undefined) {
+  if (!photos || !hash) return false
+  return photos.some(
+    (photo) => photo.hash === hash || photo.sourceHash === hash
+  )
 }
 
 /** The stored photo as a File, to open it in the editor. */

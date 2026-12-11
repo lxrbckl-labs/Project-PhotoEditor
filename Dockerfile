@@ -15,6 +15,7 @@ WORKDIR /app
 ENV NODE_ENV=production PORT=8080 DATA_DIR=/data DIST_DIR=/app/dist
 COPY --from=build /app/dist ./dist
 COPY server/api.ts server/library.ts server/main.ts ./server/
+COPY shared/crc32.ts shared/marker.ts ./shared/
 RUN mkdir -p /data /backup && chown node:node /data /backup
 USER node
 EXPOSE 8080

@@ -48,6 +48,7 @@ export function toStored(
       enabled: item.enabled,
       ratioKey: item.ratioKey,
       crop: item.crop,
+      sourceHash: item.sourceHash,
     })),
     selected: Math.max(
       0,

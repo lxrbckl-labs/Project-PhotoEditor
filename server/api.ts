@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http"
 
 import { cleanName, isColor, type Library } from "./library.ts"
+import { readStamp } from "../shared/marker.ts"
 
 /**
  * The library's HTTP API, mounted at /api by both the dev server and the
@@ -9,13 +10,19 @@ import { cleanName, isColor, type Library } from "./library.ts"
  *   GET    /api/folders                      list folders
  *   POST   /api/folders          {name}      create a folder
  *   PATCH  /api/folders/:id  {name?, color?}  rename or recolour it
- *   DELETE /api/folders/:id                  delete it and its photos
+ *   DELETE /api/folders/:id                  delete it; its photos go back to the queue
  *   PUT    /api/folders/order    {ids}       set the folders' order
  *   GET    /api/folders/:id/photos           list its photos, newest first
- *   POST   /api/folders/:id/photos           add a photo (multipart: file, thumb, name, edited)
+ *   POST   /api/folders/:id/photos           add a photo to it (as POST /api/photos)
+ *   GET    /api/photos                       every photo, newest first (the Images queue)
+ *   POST   /api/photos                       save a photo (multipart: file, thumb, name,
+ *                                            source?; ?folderId=). 422 unless the file
+ *                                            carries Photo Editor's mark (server/marker.ts);
+ *                                            409 with the saved photo when the picture is
+ *                                            already saved
  *   GET    /api/photos/:id/file              the photo itself
  *   GET    /api/photos/:id/thumb             its thumbnail
- *   PATCH  /api/photos/:id  {name?, folderId?}  rename or move it
+ *   PATCH  /api/photos/:id  {name?, folderId?}  rename or move it (folderId null: the queue)
  *   DELETE /api/photos/:id                   delete it
  */
 
@@ -24,9 +31,12 @@ export const MAX_BODY = 200 * 1024 * 1024
 
 class HttpError extends Error {
   readonly status: number
-  constructor(status: number, message: string) {
+  /** Sent along with the message, such as the photo a duplicate matched. */
+  readonly photo: unknown
+  constructor(status: number, message: string, photo?: unknown) {
     super(message)
     this.status = status
+    this.photo = photo
   }
 }
 
@@ -94,6 +104,50 @@ function imageType(raw: string): string {
     : "application/octet-stream"
 }
 
+/** Save the photo in a multipart request, into `folderId` or the queue. */
+async function savePhoto(
+  library: Library,
+  req: IncomingMessage,
+  folderId: number | null
+) {
+  const form = await readForm(req)
+  const file = form.get("file")
+  const thumb = form.get("thumb")
+  const source = form.get("source")
+  if (!(file instanceof Blob) || !(thumb instanceof Blob))
+    throw new HttpError(400, "A file and a thumbnail are required.")
+  const data = new Uint8Array(await file.arrayBuffer())
+  // Only pictures edited here go in: they carry Photo Editor's mark.
+  if (!readStamp(data))
+    throw new HttpError(
+      422,
+      "Only photos edited in Photo Editor can be saved. Open it in the editor, give it a look, then save."
+    )
+  const result = library.addPhoto(folderId, {
+    name: name(form.get("name") ?? (file instanceof File ? file.name : "")),
+    type: imageType(file.type),
+    data,
+    thumb: new Uint8Array(await thumb.arrayBuffer()),
+    edited: true,
+    source:
+      source instanceof Blob
+        ? new Uint8Array(await source.arrayBuffer())
+        : undefined,
+  })
+  if (!result.saved)
+    throw new HttpError(409, "This picture is already saved.", result.existing)
+  return result.photo
+}
+
+/** A folder id from a request, or null for the queue. */
+function folderIdFrom(library: Library, raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === "") return null
+  const id = Number(raw)
+  if (!Number.isInteger(id) || !library.folder(id))
+    throw new HttpError(400, "No such folder.")
+  return id
+}
+
 /**
  * Handle one request under /api. `onChange` runs after anything that changes
  * the library, so the caller can schedule a backup.
@@ -155,23 +209,17 @@ export async function handleApi(
       }
       if (parts.length === 3 && parts[2] === "photos") {
         if (method === "GET") return send(res, 200, library.photos(id))
-        if (method === "POST") {
-          const form = await readForm(req)
-          const file = form.get("file")
-          const thumb = form.get("thumb")
-          if (!(file instanceof Blob) || !(thumb instanceof Blob))
-            throw new HttpError(400, "A file and a thumbnail are required.")
-          const photo = library.addPhoto(id, {
-            name: name(
-              form.get("name") ?? (file instanceof File ? file.name : "")
-            ),
-            type: imageType(file.type),
-            data: new Uint8Array(await file.arrayBuffer()),
-            thumb: new Uint8Array(await thumb.arrayBuffer()),
-            edited: form.get("edited") === "true",
-          })
-          return changed(201, photo)
-        }
+        if (method === "POST")
+          return changed(201, await savePhoto(library, req, id))
+      }
+    }
+
+    if (parts[0] === "photos" && parts.length === 1) {
+      if (method === "GET") return send(res, 200, library.photos())
+      if (method === "POST") {
+        // The folder comes in the query string so the form is read once.
+        const folderId = folderIdFrom(library, url.searchParams.get("folderId"))
+        return changed(201, await savePhoto(library, req, folderId))
       }
     }
 
@@ -204,14 +252,10 @@ export async function handleApi(
       if (parts.length === 2) {
         if (method === "PATCH") {
           const body = await readJson(req)
-          const change: { name?: string; folderId?: number } = {}
+          const change: { name?: string; folderId?: number | null } = {}
           if (body.name !== undefined) change.name = name(body.name)
-          if (body.folderId !== undefined) {
-            const folderId = Number(body.folderId)
-            if (!Number.isInteger(folderId) || !library.folder(folderId))
-              throw new HttpError(400, "No such folder to move it to.")
-            change.folderId = folderId
-          }
+          if (body.folderId !== undefined)
+            change.folderId = folderIdFrom(library, body.folderId)
           return changed(200, library.updatePhoto(id, change))
         }
         if (method === "DELETE") {
@@ -225,7 +269,10 @@ export async function handleApi(
   } catch (error) {
     if (res.headersSent) return
     if (error instanceof HttpError)
-      send(res, error.status, { error: error.message })
+      send(res, error.status, {
+        error: error.message,
+        ...(error.photo ? { photo: error.photo } : {}),
+      })
     else {
       console.error(error)
       send(res, 500, { error: "Something went wrong saving that." })

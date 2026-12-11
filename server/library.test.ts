@@ -6,17 +6,56 @@ import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
+import { addStamp } from "../shared/marker.ts"
 import { handleApi } from "./api.ts"
 import { cleanName, Library, MAX_NAME } from "./library.ts"
 
 const bytes = (...values: number[]) => new Uint8Array(values)
+/** A photo whose bytes follow from its name, so different names never clash. */
 const photo = (name = "a.png") => ({
   name,
   type: "image/png",
-  data: bytes(1, 2, 3),
+  data: new TextEncoder().encode(`pixels of ${name}`),
   thumb: bytes(9),
   edited: true,
 })
+/** The smallest PNG the marker code accepts: signature and IEND. */
+const PNG = bytes(
+  0x89,
+  0x50,
+  0x4e,
+  0x47,
+  0x0d,
+  0x0a,
+  0x1a,
+  0x0a,
+  0,
+  0,
+  0,
+  0,
+  0x49,
+  0x45,
+  0x4e,
+  0x44,
+  0xae,
+  0x42,
+  0x60,
+  0x82
+)
+/** A picture carrying Photo Editor's mark, as the editor saves it. */
+const stamped = (seed: string, type = "image/png") =>
+  addStamp(new Blob([PNG], { type }), { seed })
+
+/** Save a photo that is known to be new, and return it. */
+function add(
+  library: Library,
+  folderId: number | null,
+  newPhoto: ReturnType<typeof photo>
+) {
+  const result = library.addPhoto(folderId, newPhoto)
+  if (!result.saved) throw new Error("unexpected duplicate")
+  return result.photo
+}
 
 describe("cleanName", () => {
   it("trims, strips control characters and cuts to length", () => {
@@ -40,8 +79,8 @@ describe("Library", () => {
     expect(library.folders().map((f) => f.name)).toEqual(["Trip", "archive"])
     expect(trip).toMatchObject({ count: 0, cover: null })
 
-    const first = library.addPhoto(trip.id, photo("one.png"))
-    const second = library.addPhoto(trip.id, photo("two.png"))
+    const first = add(library, trip.id, photo("one.png"))
+    const second = add(library, trip.id, photo("two.png"))
     expect(library.folder(trip.id)).toMatchObject({
       count: 2,
       cover: second.id,
@@ -51,8 +90,8 @@ describe("Library", () => {
       second.id,
       first.id,
     ])
-    const third = library.addPhoto(trip.id, photo("three.png"))
-    const fourth = library.addPhoto(trip.id, photo("four.png"))
+    const third = add(library, trip.id, photo("three.png"))
+    const fourth = add(library, trip.id, photo("four.png"))
     expect(library.folder(trip.id)?.previews).toEqual([
       fourth.id,
       third.id,
@@ -111,36 +150,108 @@ describe("Library", () => {
 
   it("stores the photo and its thumbnail", () => {
     const folder = library.createFolder("F")
-    const saved = library.addPhoto(folder.id, photo())
-    expect(saved).toMatchObject({ name: "a.png", bytes: 3, edited: true })
-    expect([...library.bytes(saved.id, "data")!]).toEqual([1, 2, 3])
+    const saved = add(library, folder.id, photo())
+    const data = photo().data
+    expect(saved).toMatchObject({
+      name: "a.png",
+      bytes: data.byteLength,
+      edited: true,
+    })
+    expect([...library.bytes(saved.id, "data")!]).toEqual([...data])
     expect([...library.bytes(saved.id, "thumb")!]).toEqual([9])
   })
 
   it("renames and moves photos", () => {
     const a = library.createFolder("A")
     const b = library.createFolder("B")
-    const saved = library.addPhoto(a.id, photo())
+    const saved = add(library, a.id, photo())
     library.updatePhoto(saved.id, { name: "new.png", folderId: b.id })
     expect(library.photo(saved.id)).toMatchObject({
       name: "new.png",
       folderId: b.id,
     })
     expect(library.photos(a.id)).toEqual([])
+    library.updatePhoto(saved.id, { folderId: null })
+    expect(library.photo(saved.id)?.folderId).toBeNull()
   })
 
-  it("deleting a folder deletes its photos", () => {
+  it("keeps photos in no folder in the queue, newest first", () => {
     const folder = library.createFolder("F")
-    const saved = library.addPhoto(folder.id, photo())
+    const filed = add(library, folder.id, photo("filed.png"))
+    const loose = add(library, null, photo("loose.png"))
+    expect(loose.folderId).toBeNull()
+    expect(library.photos().map((p) => p.id)).toEqual([loose.id, filed.id])
+    expect(library.folder(folder.id)?.count).toBe(1)
+  })
+
+  it("deleting a folder puts its photos back in the queue", () => {
+    const folder = library.createFolder("F")
+    const saved = add(library, folder.id, photo())
     expect(library.deleteFolder(folder.id)).toBe(true)
-    expect(library.photo(saved.id)).toBeNull()
+    expect(library.photo(saved.id)?.folderId).toBeNull()
     expect(library.deleteFolder(folder.id)).toBe(false)
+  })
+
+  it("saves a picture only once, wherever it is", () => {
+    const a = library.createFolder("A")
+    const b = library.createFolder("B")
+    const original = new TextEncoder().encode("the original")
+    const first = library.addPhoto(a.id, {
+      ...photo("edit-1.jpg"),
+      source: original,
+    })
+    expect(first.saved).toBe(true)
+    if (!first.saved) return
+    // The same bytes again, in another folder or in none.
+    const again = library.addPhoto(b.id, photo("edit-1.jpg"))
+    expect(again).toEqual({ saved: false, existing: first.photo })
+    // Another edit of the same original.
+    expect(
+      library.addPhoto(null, { ...photo("edit-2.jpg"), source: original }).saved
+    ).toBe(false)
+    // The original itself, uploaded as is.
+    expect(
+      library.addPhoto(null, { ...photo("x"), data: original }).saved
+    ).toBe(false)
+    // Once it is deleted, it can be saved again.
+    library.deletePhoto(first.photo.id)
+    expect(library.addPhoto(b.id, photo("edit-1.jpg")).saved).toBe(true)
+  })
+
+  it("upgrades a library from before the queue", () => {
+    const dir = mkdtempSync(join(tmpdir(), "photoeditor-"))
+    try {
+      const path = join(dir, "old.db")
+      const old = new DatabaseSync(path)
+      old.exec(`
+        CREATE TABLE folders (id INTEGER PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL);
+        CREATE TABLE photos (
+          id INTEGER PRIMARY KEY,
+          folder_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+          name TEXT NOT NULL, type TEXT NOT NULL, bytes INTEGER NOT NULL,
+          edited INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL,
+          data BLOB NOT NULL, thumb BLOB NOT NULL);
+        INSERT INTO folders VALUES (1, 'F', 0);
+        INSERT INTO photos VALUES (5, 1, 'a.png', 'image/png', 3, 1, 0, x'010203', x'09');
+      `)
+      old.close()
+      const upgraded = new Library(path)
+      const [kept] = upgraded.photos()
+      expect(kept).toMatchObject({ id: 5, folderId: 1, name: "a.png" })
+      expect(kept.hash).toMatch(/^[0-9a-f]{64}$/)
+      expect(kept.sourceHash).toBe(kept.hash)
+      upgraded.deleteFolder(1)
+      expect(upgraded.photo(5)?.folderId).toBeNull()
+      upgraded.close()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it("backs up to a readable copy", () => {
     const dir = mkdtempSync(join(tmpdir(), "photoeditor-"))
     try {
-      library.addPhoto(library.createFolder("F").id, photo())
+      add(library, library.createFolder("F").id, photo())
       const target = join(dir, "nested", "photoeditor.db")
       library.backupTo(target)
       library.backupTo(target)
@@ -191,7 +302,8 @@ describe("handleApi", () => {
     expect(folder.name).toBe("Trip")
 
     const form = new FormData()
-    form.set("file", new Blob([bytes(1, 2)], { type: "image/png" }), "x.png")
+    const picture = await stamped("life cycle")
+    form.set("file", picture, "x.png")
     form.set("thumb", new Blob([bytes(7)], { type: "image/jpeg" }))
     form.set("name", "x-nightglow.png")
     form.set("edited", "true")
@@ -205,7 +317,9 @@ describe("handleApi", () => {
 
     response = await fetch(`${base}/photos/${saved.id}/file`)
     expect(response.headers.get("content-type")).toBe("image/png")
-    expect([...new Uint8Array(await response.arrayBuffer())]).toEqual([1, 2])
+    expect([...new Uint8Array(await response.arrayBuffer())]).toEqual([
+      ...new Uint8Array(await picture.arrayBuffer()),
+    ])
 
     response = await fetch(
       `${base}/folders/${folder.id}`,
@@ -237,6 +351,54 @@ describe("handleApi", () => {
     expect(changes).toBe(6)
   })
 
+  it("saves into the queue and refuses a duplicate with 409", async () => {
+    const picture = await stamped("queue")
+    const form = () => {
+      const body = new FormData()
+      body.set("file", picture, "q.png")
+      body.set("thumb", new Blob([bytes(7)], { type: "image/jpeg" }))
+      body.set("source", new Blob([bytes(8, 8, 8)]))
+      return body
+    }
+    let response = await fetch(`${base}/photos`, {
+      method: "POST",
+      body: form(),
+    })
+    expect(response.status).toBe(201)
+    const saved = (await response.json()) as { id: number; folderId: null }
+    expect(saved.folderId).toBeNull()
+    const folder = library.createFolder("F")
+    response = await fetch(`${base}/photos?folderId=${folder.id}`, {
+      method: "POST",
+      body: form(),
+    })
+    expect(response.status).toBe(409)
+    const refused = (await response.json()) as { photo: { id: number } }
+    expect(refused.photo.id).toBe(saved.id)
+    const all = (await (await fetch(`${base}/photos`)).json()) as unknown[]
+    expect(all).toHaveLength(1)
+    expect(
+      (
+        await fetch(`${base}/photos?folderId=99`, {
+          method: "POST",
+          body: form(),
+        })
+      ).status
+    ).toBe(400)
+    response = await fetch(
+      `${base}/photos/${saved.id}`,
+      json("PATCH", { folderId: folder.id })
+    )
+    expect(((await response.json()) as { folderId: number }).folderId).toBe(
+      folder.id
+    )
+    response = await fetch(
+      `${base}/photos/${saved.id}`,
+      json("PATCH", { folderId: null })
+    )
+    expect(((await response.json()) as { folderId: null }).folderId).toBeNull()
+  })
+
   it("refuses bad input", async () => {
     expect(
       (await fetch(`${base}/folders`, json("POST", { name: "  " }))).status
@@ -244,7 +406,7 @@ describe("handleApi", () => {
     expect((await fetch(`${base}/folders/99/photos`)).status).toBe(404)
     expect((await fetch(`${base}/photos/abc/file`)).status).toBe(404)
     const folder = library.createFolder("F")
-    const saved = library.addPhoto(folder.id, photo())
+    const saved = add(library, folder.id, photo())
     expect(
       (
         await fetch(
@@ -255,10 +417,22 @@ describe("handleApi", () => {
     ).toBe(400)
   })
 
+  it("refuses pictures that were not edited here", async () => {
+    const form = new FormData()
+    form.set("file", new Blob([PNG], { type: "image/png" }), "raw.png")
+    form.set("thumb", new Blob([bytes(7)]))
+    const response = await fetch(`${base}/photos`, {
+      method: "POST",
+      body: form,
+    })
+    expect(response.status).toBe(422)
+    expect(library.photos()).toEqual([])
+  })
+
   it("never serves a stored file as anything but an image", async () => {
     const folder = library.createFolder("F")
     const form = new FormData()
-    form.set("file", new Blob(["<script>"], { type: "text/html" }), "x.html")
+    form.set("file", await stamped("html", "text/html"), "x.html")
     form.set("thumb", new Blob([bytes(7)]))
     const response = await fetch(`${base}/folders/${folder.id}/photos`, {
       method: "POST",

@@ -2,8 +2,11 @@ import * as React from "react"
 import {
   DownloadIcon,
   FolderDownIcon,
+  CheckIcon,
+  ChevronDownIcon,
   FolderPlusIcon,
-  FolderUpIcon,
+  ImagesIcon,
+  SaveIcon,
   ShuffleIcon,
 } from "lucide-react"
 import { toast } from "sonner"
@@ -26,9 +29,10 @@ import { fitRatio, toPixels, type Size } from "@/lib/crop"
 import { formatBytes, formatFor, MAX_QUALITY, MIN_QUALITY } from "@/lib/format"
 import { download } from "@/lib/image"
 import { exportName, RATIOS, type Item } from "@/lib/items"
-import type { Folder } from "@/lib/library"
+import { FOLDER_COLORS, type Folder } from "@/lib/library"
 import { randomLook } from "@/lib/look"
 import { Renderer } from "@/lib/renderer"
+import { addStamp } from "../../shared/marker.ts"
 
 /** A change to one photo, either fixed or worked out from that photo. */
 export type Patch = Partial<Item> | ((item: Item) => Partial<Item>)
@@ -52,13 +56,15 @@ type EditorProps = {
   onSaveAll: () => void
   /** The library's folders, or null when there is no library here. */
   folders: Folder[] | null
-  /** Progress of a running "save to folder", or null when idle. */
+  /** Progress of a running save, or null when idle. */
   storing: number | null
+  /** True when this picture is already saved: a picture is saved once. */
+  saved: boolean
   /**
-   * Save this photo, or every photo when `all` is true, into `folder`, or
-   * into a new folder when it is null.
+   * Save this photo, or every photo when `all` is true, into a folder, into
+   * the Images queue (null), or into a new folder ("new").
    */
-  onStore: (folder: Folder | null, all: boolean) => void
+  onStore: (target: Folder | null | "new", all: boolean) => void
 }
 
 /** Largest size at which the photo fits the space, keeping its shape. */
@@ -83,6 +89,7 @@ export function Editor({
   onSaveAll,
   folders,
   storing,
+  saved,
   onStore,
 }: EditorProps) {
   const image = item.size
@@ -216,7 +223,9 @@ export function Editor({
     if (!renderer || exporting) return
     setExporting(true)
     try {
-      const blob = await renderer.exportImage(look, enabled, pixels, format)
+      // With a look applied it is ours: stamped, so never edited here twice.
+      const rendered = await renderer.exportImage(look, enabled, pixels, format)
+      const blob = enabled ? await addStamp(rendered, look) : rendered
       await download(blob, exportName(item, format))
       renderer.render(look, enabled)
     } catch (error) {
@@ -336,46 +345,88 @@ export function Editor({
             {pixels.w} × {pixels.h}
           </span>
           {folders !== null && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={storing !== null || !bitmap}
-                  data-testid="save-to-folder"
-                >
-                  <FolderUpIcon />
-                  {storing === null
-                    ? "Save to folder"
-                    : `Saving ${storing}${many ? ` of ${count}` : ""}…`}
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-56">
-                {(many ? [false, true] : [false]).map((all) => (
-                  <React.Fragment key={String(all)}>
-                    {all && <DropdownMenuSeparator />}
-                    <DropdownMenuLabel>
-                      {all ? `All ${count} photos to` : "This photo to"}
-                    </DropdownMenuLabel>
-                    {folders.map((folder) => (
+            <div className="flex" data-testid="save">
+              <Button
+                variant="default"
+                size="sm"
+                className="rounded-r-none"
+                disabled={storing !== null || !bitmap || saved || !enabled}
+                title={
+                  saved
+                    ? "Already saved. A picture is saved only once."
+                    : !enabled
+                      ? "Turn on Night glow to save. Only edited pictures are kept."
+                      : "Save to Images"
+                }
+                onClick={() => onStore(null, false)}
+              >
+                {saved ? <CheckIcon /> : <SaveIcon />}
+                {storing !== null
+                  ? `Saving ${storing}${many ? ` of ${count}` : ""}…`
+                  : saved
+                    ? "Saved"
+                    : "Save"}
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="default"
+                    size="sm"
+                    className="rounded-l-none border-l border-l-primary-foreground/20 px-1.5"
+                    disabled={
+                      storing !== null ||
+                      !bitmap ||
+                      (!many && (saved || !enabled))
+                    }
+                    aria-label="Save to a folder"
+                  >
+                    <ChevronDownIcon />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="min-w-56">
+                  {(many ? [false, true] : [false]).map((all) => (
+                    <React.Fragment key={String(all)}>
+                      {all && <DropdownMenuSeparator />}
+                      <DropdownMenuLabel>
+                        {all ? `Save all ${count} to` : "Save this photo to"}
+                      </DropdownMenuLabel>
                       <DropdownMenuItem
-                        key={folder.id}
-                        onSelect={() => onStore(folder, all)}
+                        disabled={!all && (saved || !enabled)}
+                        onSelect={() => onStore(null, all)}
                       >
-                        <span className="truncate">{folder.name}</span>
-                        <span className="ml-auto text-xs text-muted-foreground tabular-nums">
-                          {folder.count}
-                        </span>
+                        <ImagesIcon />
+                        Images (no folder)
                       </DropdownMenuItem>
-                    ))}
-                    <DropdownMenuItem onSelect={() => onStore(null, all)}>
-                      <FolderPlusIcon />
-                      New folder…
-                    </DropdownMenuItem>
-                  </React.Fragment>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
+                      {folders.map((folder) => (
+                        <DropdownMenuItem
+                          key={folder.id}
+                          disabled={!all && (saved || !enabled)}
+                          onSelect={() => onStore(folder, all)}
+                        >
+                          <span
+                            className="size-2.5 shrink-0 rounded-full"
+                            style={{
+                              background: FOLDER_COLORS[folder.color].front[1],
+                            }}
+                          />
+                          <span className="truncate">{folder.name}</span>
+                          <span className="ml-auto text-xs text-muted-foreground tabular-nums">
+                            {folder.count}
+                          </span>
+                        </DropdownMenuItem>
+                      ))}
+                      <DropdownMenuItem
+                        disabled={!all && (saved || !enabled)}
+                        onSelect={() => onStore("new", all)}
+                      >
+                        <FolderPlusIcon />
+                        New folder…
+                      </DropdownMenuItem>
+                    </React.Fragment>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
           )}
           <Button
             variant={many ? "outline" : "default"}

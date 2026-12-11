@@ -1,18 +1,16 @@
 import * as React from "react"
 import {
   ArrowLeftIcon,
-  DownloadIcon,
   FolderPlusIcon,
   ImageUpIcon,
-  MoreHorizontalIcon,
   PencilIcon,
-  SparklesIcon,
   Trash2Icon,
-  FolderInputIcon,
 } from "lucide-react"
 import { toast } from "sonner"
 
 import { FolderIcon, FolderRow } from "@/components/folder-row"
+import { ImagesRow } from "@/components/images-row"
+import { PhotoDialog } from "@/components/photo-dialog"
 import type { Prompt } from "@/components/prompt-dialog"
 import {
   ActionBar,
@@ -21,32 +19,20 @@ import {
   ActionSpacer,
 } from "@/components/ui/action-bar"
 import { Button } from "@/components/ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import { formatBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
-import { download } from "@/lib/image"
+import { readStamp } from "../../shared/marker.ts"
 import {
   createFolder,
   deleteFolder,
-  deletePhoto,
-  fetchPhoto,
   FOLDER_COLORS,
   setFolderColor,
   type FolderColor,
   listPhotos,
   renameFolder,
+  DuplicateError,
   storePhoto,
   thumbUrl,
-  updatePhoto,
   type Folder,
   type Photo,
 } from "@/lib/library"
@@ -58,8 +44,8 @@ type LibraryProps = {
   available: boolean
   /** Reload the folder list after a change. */
   onChanged: () => void
-  /** Open stored photos in the editor. Edited ones open with the glow off. */
-  onOpen: (photos: { file: File; edited: boolean }[]) => void
+  /** Every saved photo, newest first (the Images queue), or null while loading. */
+  photos: Photo[] | null
   onPrompt: (prompt: Prompt) => void
   /** Save a new order for the folders, after one is dragged. */
   onReorder: (ids: number[]) => void
@@ -75,13 +61,16 @@ export function Library({
   folders,
   available,
   onChanged,
-  onOpen,
+  photos,
   onPrompt,
   onReorder,
   children,
 }: LibraryProps) {
   const [openId, setOpenId] = React.useState<number | null>(null)
   const open = folders?.find((folder) => folder.id === openId) ?? null
+  /** The photo shown large, by id so it follows renames and moves. */
+  const [shownId, setShownId] = React.useState<number | null>(null)
+  const shown = photos?.find((photo) => photo.id === shownId) ?? null
 
   const newFolder = () =>
     onPrompt({
@@ -121,7 +110,7 @@ export function Library({
       description:
         folder.count === 0
           ? "The folder is empty."
-          : `Its ${folder.count} ${folder.count === 1 ? "photo is" : "photos are"} deleted with it. This cannot be undone.`,
+          : `Its ${folder.count} ${folder.count === 1 ? "photo goes" : "photos go"} back to Images; no photo is deleted.`,
       confirm: "Delete",
       danger: true,
       onConfirm: async () => {
@@ -138,6 +127,34 @@ export function Library({
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-center gap-8 px-4 py-8 sm:px-6">
+        {available && (
+          <section
+            data-testid="images-panel"
+            className="flex flex-col gap-3 rounded-2xl border bg-background/50 p-4 backdrop-blur-[10px] backdrop-grayscale sm:p-5"
+          >
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-medium">Images</h2>
+              {photos && photos.length > 0 && (
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {photos.length}
+                </span>
+              )}
+            </div>
+            {photos === null ? (
+              <p className="text-sm text-muted-foreground">Loading…</p>
+            ) : photos.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                Nothing saved yet. Edit a picture and press Save.
+              </p>
+            ) : (
+              <ImagesRow
+                photos={photos}
+                folders={folders ?? []}
+                onSelect={(photo) => setShownId(photo.id)}
+              />
+            )}
+          </section>
+        )}
         <div
           data-testid="library-panel"
           className="flex flex-col rounded-2xl border bg-background/50 p-4 backdrop-blur-[10px] backdrop-grayscale sm:p-5"
@@ -145,13 +162,11 @@ export function Library({
           {open ? (
             <FolderView
               folder={open}
-              folders={folders ?? []}
               onBack={() => setOpenId(null)}
               onRename={() => rename(open)}
               onDelete={() => remove(open)}
               onChanged={onChanged}
-              onOpen={onOpen}
-              onPrompt={onPrompt}
+              onSelect={(photo) => setShownId(photo.id)}
             />
           ) : (
             <section className="flex flex-1 flex-col gap-4">
@@ -189,32 +204,35 @@ export function Library({
         </div>
         {children}
       </div>
+      <PhotoDialog
+        photo={shown}
+        folders={folders ?? []}
+        onClose={() => setShownId(null)}
+        onChanged={onChanged}
+        onPrompt={onPrompt}
+      />
     </div>
   )
 }
 
 function FolderView({
   folder,
-  folders,
   onBack,
   onRename,
   onDelete,
   onChanged,
-  onOpen,
-  onPrompt,
+  onSelect,
 }: {
   folder: Folder
-  folders: Folder[]
   onBack: () => void
   onRename: () => void
   onDelete: () => void
   onChanged: () => void
-  onOpen: LibraryProps["onOpen"]
-  onPrompt: LibraryProps["onPrompt"]
+  /** Show one of its photos large. */
+  onSelect: (photo: Photo) => void
 }) {
   const [photos, setPhotos] = React.useState<Photo[] | null>(null)
   const [uploading, setUploading] = React.useState(0)
-  const [opening, setOpening] = React.useState(false)
   const inputRef = React.useRef<HTMLInputElement>(null)
 
   const reload = React.useCallback(() => {
@@ -231,86 +249,48 @@ function FolderView({
     onChanged()
   }
 
+  /**
+   * Add pictures straight into this folder. Only pictures edited here (they
+   * carry Photo Editor's mark, like a download from the editor) are taken,
+   * and only ones not saved yet; the server checks both again.
+   */
   const upload = async (files: File[]) => {
     if (files.length === 0) return
     setUploading(files.length)
+    let added = 0
+    let foreign = 0
+    let duplicates = 0
     for (const file of files) {
       try {
-        await storePhoto(folder.id, file, file.name, false)
+        if (!readStamp(new Uint8Array(await file.arrayBuffer()))) {
+          foreign++
+          continue
+        }
+        await storePhoto(folder.id, file, file.name, true)
+        added++
       } catch (error) {
-        fail(error)
+        if (error instanceof DuplicateError) duplicates++
+        else fail(error)
       } finally {
         setUploading((count) => count - 1)
       }
     }
+    if (added > 0)
+      toast.success(added === 1 ? "Added 1 photo" : `Added ${added} photos`)
+    if (foreign > 0)
+      toast.error(
+        foreign === 1
+          ? "Not added: only pictures edited in Photo Editor go into folders. Edit it first."
+          : `${foreign} not added: only pictures edited in Photo Editor go into folders.`
+      )
+    if (duplicates > 0)
+      toast.error(
+        duplicates === 1
+          ? "Already saved: a picture is saved only once."
+          : `${duplicates} were already saved: a picture is saved only once.`
+      )
     changed()
   }
-
-  const openInEditor = async (list: Photo[]) => {
-    if (opening || list.length === 0) return
-    setOpening(true)
-    try {
-      const files = []
-      for (const photo of list)
-        files.push({ file: await fetchPhoto(photo), edited: photo.edited })
-      onOpen(files)
-    } catch (error) {
-      fail(error)
-    } finally {
-      setOpening(false)
-    }
-  }
-
-  const save = async (photo: Photo) => {
-    try {
-      await download(await fetchPhoto(photo), photo.name)
-    } catch (error) {
-      fail(error)
-    }
-  }
-
-  const rename = (photo: Photo) =>
-    onPrompt({
-      title: "Rename photo",
-      initial: photo.name,
-      confirm: "Rename",
-      onConfirm: async (name) => {
-        try {
-          await updatePhoto(photo.id, { name })
-          changed()
-        } catch (error) {
-          fail(error)
-        }
-      },
-    })
-
-  const move = async (photo: Photo, target: Folder) => {
-    try {
-      await updatePhoto(photo.id, { folderId: target.id })
-      toast.success(`Moved to ${target.name}`)
-      changed()
-    } catch (error) {
-      fail(error)
-    }
-  }
-
-  const remove = (photo: Photo) =>
-    onPrompt({
-      title: `Delete “${photo.name}”?`,
-      description: "This cannot be undone.",
-      confirm: "Delete",
-      danger: true,
-      onConfirm: async () => {
-        try {
-          await deletePhoto(photo.id)
-          changed()
-        } catch (error) {
-          fail(error)
-        }
-      },
-    })
-
-  const others = folders.filter((other) => other.id !== folder.id)
 
   const recolor = async (color: FolderColor) => {
     if (color === folder.color) return
@@ -390,18 +370,6 @@ function FolderView({
           tone="danger"
           onClick={onDelete}
         />
-        {photos && photos.length > 0 && (
-          <>
-            <ActionDivider />
-            <ActionButton
-              icon={<SparklesIcon />}
-              label={opening ? "Opening…" : "Open all in editor"}
-              primary
-              disabled={opening}
-              onClick={() => openInEditor(photos)}
-            />
-          </>
-        )}
       </ActionBar>
 
       {photos === null ? (
@@ -412,7 +380,7 @@ function FolderView({
           onClick={() => inputRef.current?.click()}
           className="flex min-h-32 w-full flex-1 items-center justify-center rounded-xl px-6 text-sm text-muted-foreground hover:bg-muted/40"
         >
-          Empty. Save edited photos here from the editor, or add photos.
+          Empty. Save edited photos here from the editor.
         </button>
       ) : (
         <div
@@ -420,85 +388,27 @@ function FolderView({
           data-testid="photos"
         >
           {photos.map((photo) => (
-            <div
+            <button
               key={photo.id}
-              className="group relative overflow-hidden rounded-xl border bg-card"
+              type="button"
+              onClick={() => onSelect(photo)}
+              className="group overflow-hidden rounded-xl border border-input bg-input/20 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <button
-                type="button"
-                onClick={() => openInEditor([photo])}
-                className="block w-full text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                title="Open in editor"
-              >
-                <div className="aspect-square bg-muted">
-                  <img
-                    src={thumbUrl(photo.id)}
-                    alt=""
-                    loading="lazy"
-                    className="size-full object-cover"
-                  />
-                </div>
-                <div className="px-3 py-2">
-                  <p className="truncate text-xs font-medium">{photo.name}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {formatBytes(photo.bytes)}
-                    {photo.edited ? " · edited" : ""}
-                  </p>
-                </div>
-              </button>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="secondary"
-                    size="icon"
-                    className="absolute top-2 right-2 size-7 opacity-80 data-[state=open]:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
-                    aria-label={`More for ${photo.name}`}
-                  >
-                    <MoreHorizontalIcon />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem onSelect={() => openInEditor([photo])}>
-                    <SparklesIcon />
-                    Open in editor
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => save(photo)}>
-                    <DownloadIcon />
-                    Download
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => rename(photo)}>
-                    <PencilIcon />
-                    Rename
-                  </DropdownMenuItem>
-                  {others.length > 0 && (
-                    <DropdownMenuSub>
-                      <DropdownMenuSubTrigger>
-                        <FolderInputIcon />
-                        Move to
-                      </DropdownMenuSubTrigger>
-                      <DropdownMenuSubContent>
-                        {others.map((other) => (
-                          <DropdownMenuItem
-                            key={other.id}
-                            onSelect={() => move(photo, other)}
-                          >
-                            {other.name}
-                          </DropdownMenuItem>
-                        ))}
-                      </DropdownMenuSubContent>
-                    </DropdownMenuSub>
-                  )}
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    variant="destructive"
-                    onSelect={() => remove(photo)}
-                  >
-                    <Trash2Icon />
-                    Delete
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
+              <div className="aspect-square overflow-hidden bg-muted">
+                <img
+                  src={thumbUrl(photo.id)}
+                  alt=""
+                  loading="lazy"
+                  className="size-full object-cover transition-transform duration-300 group-hover:scale-105 motion-reduce:transition-none"
+                />
+              </div>
+              <div className="px-3 py-2">
+                <p className="truncate text-xs font-medium">{photo.name}</p>
+                <p className="text-xs text-muted-foreground">
+                  {formatBytes(photo.bytes)}
+                </p>
+              </div>
+            </button>
           ))}
         </div>
       )}
