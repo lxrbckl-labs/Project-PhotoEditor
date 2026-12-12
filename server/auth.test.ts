@@ -232,6 +232,32 @@ describe("accounts over the API", () => {
     })
     expect(notImage.status).toBe(400)
 
+    // The cover photo works the same way, and can be taken away again.
+    expect(me.cover).toBeNull()
+    const cover = new Uint8Array([0xff, 0xd8, 9, 8, 7, 6])
+    me = await read(
+      await fetch(`${base}/me/cover`, {
+        method: "PUT",
+        headers: { "content-type": "image/jpeg", cookie },
+        body: cover,
+      })
+    )
+    expect(me.cover).toBeTypeOf("number")
+    const coverBack = await get("/me/cover", cookie)
+    expect([...new Uint8Array(await coverBack.arrayBuffer())]).toEqual([
+      ...cover,
+    ])
+    me = await read(
+      await fetch(`${base}/me/cover`, {
+        method: "DELETE",
+        headers: { cookie },
+      })
+    )
+    expect(me.cover).toBeNull()
+    expect((await get("/me/cover", cookie)).status).toBe(404)
+    // The profile photo is untouched by all that.
+    expect(me.avatar).toBeTypeOf("number")
+
     // Passwords are not changed through the app.
     const change = await fetch(`${base}/me/password`, {
       method: "PUT",

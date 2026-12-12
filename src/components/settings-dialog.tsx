@@ -29,6 +29,9 @@ import {
 import {
   avatarUrl,
   clearAvatar,
+  clearCover,
+  coverUrl,
+  uploadCover,
   updateMe,
   uploadAvatar,
   type Position,
@@ -115,14 +118,30 @@ export function SettingsDialog({
       onLibraryChanged()
   }
   /** A picture being cropped before it becomes the profile photo. */
-  const [cropping, setCropping] = React.useState<File | null>(null)
+  const [cropping, setCropping] = React.useState<{
+    file: File
+    cover: boolean
+  } | null>(null)
+  const coverRef = React.useRef<HTMLInputElement>(null)
   const [busyPhoto, setBusyPhoto] = React.useState(false)
 
+  const removeCover = async () => {
+    setBusyPhoto(true)
+    try {
+      onUser(await clearCover())
+    } catch (error) {
+      fail(error)
+    } finally {
+      setBusyPhoto(false)
+    }
+  }
+
   const savePhoto = async (picture: Blob) => {
+    const cover = cropping?.cover ?? false
     setCropping(null)
     setBusyPhoto(true)
     try {
-      onUser(await uploadAvatar(picture))
+      onUser(await (cover ? uploadCover(picture) : uploadAvatar(picture)))
     } catch (error) {
       fail(error)
     } finally {
@@ -174,22 +193,59 @@ export function SettingsDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {/* Profile: a card with your photo over a blurred wash of it. */}
+        {/* Profile: a card with your cover photo (or a blurred wash of your
+            profile photo) behind your photo and name. */}
         <section className="border-b p-5">
           <div className="overflow-hidden rounded-2xl border border-input bg-input/20">
-            <div className="relative h-20 overflow-hidden">
-              {avatarUrl(user) ? (
-                <img
-                  src={avatarUrl(user)!}
-                  alt=""
-                  draggable={false}
-                  className="absolute inset-0 size-full scale-125 object-cover opacity-70 blur-2xl saturate-150"
-                />
-              ) : (
-                <div className="absolute inset-0 bg-gradient-to-br from-[#4a3a9c] via-[#5f83bd] to-[#6e8c3c] opacity-70" />
-              )}
-              <div className="absolute inset-0 bg-gradient-to-b from-transparent to-popover/60" />
-            </div>
+            {/* Tap the cover: upload a new one, or remove this one. */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  disabled={busyPhoto}
+                  className="group relative block h-28 w-full overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                  aria-label="Cover photo options"
+                  title="Change cover photo"
+                >
+                  {coverUrl(user) ? (
+                    <img
+                      src={coverUrl(user)!}
+                      alt=""
+                      draggable={false}
+                      className="absolute inset-0 size-full object-cover"
+                    />
+                  ) : avatarUrl(user) ? (
+                    <img
+                      src={avatarUrl(user)!}
+                      alt=""
+                      draggable={false}
+                      className="absolute inset-0 size-full scale-125 object-cover opacity-70 blur-2xl saturate-150"
+                    />
+                  ) : (
+                    <div className="absolute inset-0 bg-gradient-to-br from-[#4a3a9c] via-[#5f83bd] to-[#6e8c3c] opacity-70" />
+                  )}
+                  <div className="absolute inset-0 bg-gradient-to-b from-transparent to-popover/60" />
+                  <span className="absolute top-2 right-2 flex items-center gap-1.5 rounded-lg bg-black/50 px-2 py-1 text-xs font-medium text-white opacity-0 backdrop-blur-[10px] transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 group-data-[state=open]:opacity-100">
+                    <CameraIcon className="size-3.5" />
+                    {user.cover === null ? "Add cover" : "Change cover"}
+                  </span>
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-48">
+                <DropdownMenuItem onSelect={() => coverRef.current?.click()}>
+                  <UploadIcon />
+                  Upload cover photo
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  variant="destructive"
+                  disabled={user.cover === null}
+                  onSelect={() => void removeCover()}
+                >
+                  <Trash2Icon />
+                  Remove cover photo
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
             <div className="flex items-end gap-4 px-4 pb-4">
               <div className="-mt-10 shrink-0">
                 {/* Tap the photo: upload a new one, or remove this one. */}
@@ -240,14 +296,6 @@ export function SettingsDialog({
                   @{user.username}
                 </p>
               </div>
-              <Button
-                variant="outline"
-                className="h-10.5 shrink-0 rounded-xl"
-                onClick={onSignOut}
-              >
-                Sign out
-                <LogOutIcon />
-              </Button>
             </div>
             {stats && (
               <div className="grid grid-cols-2 border-t border-input">
@@ -284,8 +332,21 @@ export function SettingsDialog({
             accept="image/*"
             className="hidden"
             onChange={(event) => {
-              setCropping(event.target.files?.[0] ?? null)
+              const file = event.target.files?.[0]
               event.target.value = ""
+              if (file) setCropping({ file, cover: false })
+            }}
+          />
+          <input
+            ref={coverRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            data-testid="cover-input"
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              event.target.value = ""
+              if (file) setCropping({ file, cover: true })
             }}
           />
         </section>
@@ -361,10 +422,23 @@ export function SettingsDialog({
             }}
           />
         </section>
+
+        {/* Signing out, last. */}
+        <section className="border-t p-5">
+          <Button
+            variant="outline"
+            className="h-10.5 w-full rounded-xl"
+            onClick={onSignOut}
+          >
+            <LogOutIcon />
+            Sign out
+          </Button>
+        </section>
       </DialogContent>
       {cropping && (
         <AvatarCrop
-          file={cropping}
+          file={cropping.file}
+          cover={cropping.cover}
           onCancel={() => setCropping(null)}
           onDone={(picture) => void savePhoto(picture)}
         />

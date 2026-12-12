@@ -169,6 +169,8 @@ export type User = {
   settings: Settings
   /** Changes whenever the profile photo does, or null when there is none. */
   avatar: number | null
+  /** Changes whenever the cover photo does, or null when there is none. */
+  cover: number | null
   createdAt: number
 }
 
@@ -178,6 +180,7 @@ type UserRow = {
   display_name: string
   settings: string
   avatar_at: number | null
+  cover_at: number | null
   created_at: number
 }
 
@@ -194,12 +197,13 @@ function toUser(row: UserRow): User {
     displayName: row.display_name,
     settings: cleanSettings(settings),
     avatar: row.avatar_at,
+    cover: row.cover_at,
     createdAt: row.created_at,
   }
 }
 
 const USER_COLUMNS =
-  "id, username, display_name, settings, avatar_at, created_at"
+  "id, username, display_name, settings, avatar_at, cover_at, created_at"
 
 const USERS_TABLE = `
   CREATE TABLE IF NOT EXISTS users (
@@ -211,6 +215,9 @@ const USERS_TABLE = `
     avatar BLOB,
     avatar_type TEXT,
     avatar_at INTEGER,
+    cover BLOB,
+    cover_type TEXT,
+    cover_at INTEGER,
     created_at INTEGER NOT NULL
   );
   CREATE TABLE IF NOT EXISTS sessions (
@@ -331,6 +338,16 @@ export class Library {
         join(dirname(path), `photoeditor-before-upgrade-${Date.now()}.db`)
       )
     this.db.exec(USERS_TABLE)
+    // The cover photo came after accounts.
+    const userColumns = (
+      this.db.prepare("PRAGMA table_info(users)").all() as { name: string }[]
+    ).map((column) => column.name)
+    if (!userColumns.includes("cover"))
+      this.db.exec(`
+        ALTER TABLE users ADD COLUMN cover BLOB;
+        ALTER TABLE users ADD COLUMN cover_type TEXT;
+        ALTER TABLE users ADD COLUMN cover_at INTEGER;
+      `)
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS folders (
         id INTEGER PRIMARY KEY,
@@ -381,7 +398,9 @@ export class Library {
       ).map((column) => column.name)
     const folders = names("folders")
     const photos = names("photos")
+    const users = names("users")
     return (
+      (users.length > 0 && !users.includes("cover")) ||
       (folders.length > 0 &&
         (!folders.includes("position") ||
           !folders.includes("color") ||
@@ -584,6 +603,30 @@ export class Library {
       { avatar: Uint8Array | null; avatar_type: string | null } | undefined
     return row?.avatar
       ? { data: row.avatar, type: row.avatar_type ?? "image/jpeg" }
+      : null
+  }
+
+  /** Set the cover photo (the wide one behind the profile), or clear it. */
+  setCover(
+    id: number,
+    cover: { data: Uint8Array; type: string } | null,
+    now = Date.now()
+  ): User | null {
+    this.db
+      .prepare(
+        "UPDATE users SET cover = ?, cover_type = ?, cover_at = ? WHERE id = ?"
+      )
+      .run(cover?.data ?? null, cover?.type ?? null, cover ? now : null, id)
+    return this.user(id)
+  }
+
+  cover(id: number): { data: Uint8Array; type: string } | null {
+    const row = this.db
+      .prepare("SELECT cover, cover_type FROM users WHERE id = ?")
+      .get(id) as
+      { cover: Uint8Array | null; cover_type: string | null } | undefined
+    return row?.cover
+      ? { data: row.cover, type: row.cover_type ?? "image/jpeg" }
       : null
   }
 

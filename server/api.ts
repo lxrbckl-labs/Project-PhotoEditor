@@ -39,6 +39,8 @@ import { readStamp } from "../shared/marker.ts"
  *   (No password changes here: `pnpm users password` on the server.)
  *   GET    /api/me/avatar                    the profile photo
  *   PUT    /api/me/avatar    (image body)    set it; DELETE clears it
+ *   GET    /api/me/cover                     the cover photo behind the profile
+ *   PUT    /api/me/cover     (image body)    set it; DELETE clears it
  *
  *   GET    /api/folders                      list folders
  *   POST   /api/folders          {name}      create a folder
@@ -320,10 +322,16 @@ export async function handleApi(
           )
         }
       }
-      if (parts[1] === "avatar") {
+      // The profile photo and the cover photo work the same way.
+      if (parts[1] === "avatar" || parts[1] === "cover") {
+        const cover = parts[1] === "cover"
+        const what = cover ? "cover photo" : "profile photo"
+        const limit = (cover ? 8 : 5) * 1024 * 1024
         if (method === "GET" || method === "HEAD") {
-          const avatar = library.avatar(user.id)
-          if (!avatar) throw new HttpError(404, "No profile photo.")
+          const avatar = cover
+            ? library.cover(user.id)
+            : library.avatar(user.id)
+          if (!avatar) throw new HttpError(404, `No ${what}.`)
           res.statusCode = 200
           res.setHeader("Content-Type", imageType(avatar.type))
           res.setHeader("X-Content-Type-Options", "nosniff")
@@ -335,14 +343,24 @@ export async function handleApi(
         if (method === "PUT") {
           const type = imageType(String(req.headers["content-type"] ?? ""))
           if (type === "application/octet-stream")
-            throw new HttpError(400, "A profile photo must be an image.")
+            throw new HttpError(400, `A ${what} must be an image.`)
           const data = new Uint8Array(await readBody(req))
-          if (data.byteLength === 0 || data.byteLength > 5 * 1024 * 1024)
-            throw new HttpError(413, "That profile photo is too large.")
-          return changed(200, library.setAvatar(user.id, { data, type }))
+          if (data.byteLength === 0 || data.byteLength > limit)
+            throw new HttpError(413, `That ${what} is too large.`)
+          return changed(
+            200,
+            cover
+              ? library.setCover(user.id, { data, type })
+              : library.setAvatar(user.id, { data, type })
+          )
         }
         if (method === "DELETE")
-          return changed(200, library.setAvatar(user.id, null))
+          return changed(
+            200,
+            cover
+              ? library.setCover(user.id, null)
+              : library.setAvatar(user.id, null)
+          )
       }
       throw new HttpError(404, "Not found.")
     }

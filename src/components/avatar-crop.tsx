@@ -1,6 +1,7 @@
 // Crop a profile photo: drag the photo to place it inside the circle, zoom
 // with a pinch, the slider or the mouse wheel, then save just what's inside
-// as a 512 x 512 square. Ported from Project-HSPA's AvatarCrop.
+// as a 512 x 512 square. Ported from Project-HSPA's AvatarCrop. With
+// `cover` it crops a wide 3:1 cover photo instead, saved at 1500 x 500.
 
 import { MinusIcon, PlusIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
@@ -14,9 +15,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Slider } from "@/components/ui/slider"
+import { cn } from "@/lib/utils"
 
-const OUT = 512
 const MAX_ZOOM = 4
+
+/** The two crops: a round profile photo and a wide cover photo. */
+const SHAPES = {
+  avatar: { aspect: 1, out: { w: 512, h: 512 }, max: 320, round: true },
+  cover: { aspect: 3, out: { w: 1500, h: 500 }, max: 352, round: false },
+} as const
 
 type Picture = {
   url: string
@@ -27,10 +34,13 @@ type Picture = {
 
 export function AvatarCrop({
   file,
+  cover = false,
   onCancel,
   onDone,
 }: {
   file: File
+  /** Crop a wide cover photo rather than a round profile photo. */
+  cover?: boolean
   onCancel: () => void
   onDone: (picture: Blob) => void
 }) {
@@ -38,7 +48,10 @@ export function AvatarCrop({
   const [problem, setProblem] = useState("")
   const [zoom, setZoom] = useState(1)
   const [offset, setOffset] = useState({ x: 0, y: 0 })
+  const shape = SHAPES[cover ? "cover" : "avatar"]
+  /** The crop frame's width; its height follows from the shape. */
   const [size, setSize] = useState(280)
+  const tall = size / shape.aspect
   const frame = useRef<HTMLDivElement>(null)
   const pointers = useRef(new Map<number, { x: number; y: number }>())
   const pinch = useRef<{ distance: number; zoom: number } | null>(null)
@@ -70,23 +83,23 @@ export function AvatarCrop({
     const el = frame.current
     if (!el) return
     const observer = new ResizeObserver(() =>
-      setSize(Math.min(320, el.clientWidth))
+      setSize(Math.min(shape.max, el.clientWidth))
     )
     observer.observe(el)
     return () => observer.disconnect()
-  }, [])
+  }, [shape.max])
 
   // At zoom 1 the photo just covers the circle; the circle never shows past the photo's edge.
   const base = picture
-    ? Math.max(size / picture.width, size / picture.height)
+    ? Math.max(size / picture.width, tall / picture.height)
     : 1
   const shownWidth = picture ? picture.width * base * zoom : size
-  const shownHeight = picture ? picture.height * base * zoom : size
+  const shownHeight = picture ? picture.height * base * zoom : tall
   const clamp = (x: number, y: number, z = zoom) => {
     const w = picture ? picture.width * base * z : size
-    const h = picture ? picture.height * base * z : size
+    const h = picture ? picture.height * base * z : tall
     const mx = Math.max(0, (w - size) / 2)
-    const my = Math.max(0, (h - size) / 2)
+    const my = Math.max(0, (h - tall) / 2)
     return {
       x: Math.min(mx, Math.max(-mx, x)),
       y: Math.min(my, Math.max(-my, y)),
@@ -138,17 +151,26 @@ export function AvatarCrop({
     const scale = base * zoom
     // Where the circle's square sits on the original photo.
     const left = size / 2 + offset.x - shownWidth / 2
-    const top = size / 2 + offset.y - shownHeight / 2
+    const top = tall / 2 + offset.y - shownHeight / 2
     const sx = -left / scale
     const sy = -top / scale
-    const side = size / scale
     const canvas = document.createElement("canvas")
-    canvas.width = OUT
-    canvas.height = OUT
+    canvas.width = shape.out.w
+    canvas.height = shape.out.h
     const ctx = canvas.getContext("2d")
     if (!ctx) return
     ctx.imageSmoothingQuality = "high"
-    ctx.drawImage(picture.bitmap, sx, sy, side, side, 0, 0, OUT, OUT)
+    ctx.drawImage(
+      picture.bitmap,
+      sx,
+      sy,
+      size / scale,
+      tall / scale,
+      0,
+      0,
+      shape.out.w,
+      shape.out.h
+    )
     const blob = await new Promise<Blob | null>((done) =>
       canvas.toBlob(done, "image/jpeg", 0.9)
     )
@@ -163,7 +185,9 @@ export function AvatarCrop({
         onOpenAutoFocus={(event) => event.preventDefault()}
       >
         <DialogHeader>
-          <DialogTitle>Crop your photo</DialogTitle>
+          <DialogTitle>
+            {cover ? "Crop your cover" : "Crop your photo"}
+          </DialogTitle>
           <DialogDescription>
             Drag to place it. Pinch, scroll or use the slider to zoom.
           </DialogDescription>
@@ -174,7 +198,7 @@ export function AvatarCrop({
             role="img"
             aria-label="The photo inside the crop circle"
             className="relative cursor-grab touch-none overflow-hidden rounded-2xl bg-muted select-none active:cursor-grabbing"
-            style={{ width: size, height: size }}
+            style={{ width: size, height: tall }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
@@ -193,14 +217,17 @@ export function AvatarCrop({
                   width: shownWidth,
                   height: shownHeight,
                   left: size / 2 + offset.x - shownWidth / 2,
-                  top: size / 2 + offset.y - shownHeight / 2,
+                  top: tall / 2 + offset.y - shownHeight / 2,
                 }}
               />
             )}
             {/* Everything outside the circle is dimmed; the circle is what will be kept. */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 rounded-full"
+              className={cn(
+                "pointer-events-none absolute inset-0",
+                shape.round ? "rounded-full" : "rounded-xl"
+              )}
               style={{
                 boxShadow: `0 0 0 ${size}px color-mix(in oklab, var(--background) 72%, transparent)`,
                 outline: "2px solid var(--foreground)",

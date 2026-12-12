@@ -24,6 +24,8 @@ export type User = {
   settings: Settings
   /** Changes whenever the profile photo does, or null when there is none. */
   avatar: number | null
+  /** Changes whenever the cover photo does, or null when there is none. */
+  cover: number | null
   createdAt: number
 }
 
@@ -65,6 +67,22 @@ export const clearAvatar = () => call<User>("/me/avatar", { method: "DELETE" })
 /** The profile photo's address, or null; it changes when the photo does. */
 export const avatarUrl = (user: User) =>
   user.avatar === null ? null : `/api/me/avatar?v=${user.avatar}`
+
+export const clearCover = () => call<User>("/me/cover", { method: "DELETE" })
+
+/** The cover photo's address, or null; it changes when the photo does. */
+export const coverUrl = (user: User) =>
+  user.cover === null || user.cover === undefined
+    ? null
+    : `/api/me/cover?v=${user.cover}`
+
+/** Make an already cropped wide picture (AvatarCrop, cover) the cover photo. */
+export const uploadCover = (picture: Blob) =>
+  call<User>("/me/cover", {
+    method: "PUT",
+    headers: { "Content-Type": "image/jpeg" },
+    body: picture,
+  })
 
 /** Make an already cropped square picture (AvatarCrop) the profile photo. */
 export const uploadAvatar = (picture: Blob) =>
