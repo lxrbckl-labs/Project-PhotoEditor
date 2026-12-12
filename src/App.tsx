@@ -318,7 +318,7 @@ export function App({ user, onUser, onSignOut }: AppProps) {
     try {
       await download(
         await exportAll(items, formatFor(quality), setSavingAll),
-        "nightglow.zip"
+        "PhotoEditor.zip"
       )
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))

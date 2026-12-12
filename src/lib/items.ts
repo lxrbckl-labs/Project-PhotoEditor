@@ -111,7 +111,7 @@ export async function restoreItem(
 /** The file name a photo is saved under. */
 export function exportName(item: Item, format: Format): string {
   const stem = item.name.replace(/\.[^.]+$/, "") || "photo"
-  return `${stem}-nightglow.${format.ext}`
+  return `${stem}-PhotoEditor.${format.ext}`
 }
 
 /**
