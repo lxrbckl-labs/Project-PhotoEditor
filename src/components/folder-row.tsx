@@ -9,7 +9,7 @@ import {
   type FolderColor,
 } from "@/lib/library"
 import { PersonAvatar } from "@/components/share-dialog"
-import { cn } from "@/lib/utils"
+import { chipClass, cn } from "@/lib/utils"
 
 type FolderRowProps = {
   folders: Folder[]
@@ -374,11 +374,18 @@ function FolderTile({
             </span>
           )}
         </span>
-        <span className="w-full truncate text-center text-xs font-medium">
-          {folder.name}
-        </span>
-        <span className="-mt-1.5 text-[11px] text-muted-foreground tabular-nums">
-          {folder.count} {folder.count === 1 ? "photo" : "photos"}
+        <span
+          className={cn(
+            "flex max-w-full flex-col items-center rounded-lg px-2.5 py-1",
+            chipClass
+          )}
+        >
+          <span className="max-w-full truncate text-center text-xs font-medium">
+            {folder.name}
+          </span>
+          <span className="text-[11px] text-muted-foreground tabular-nums">
+            {folder.count} {folder.count === 1 ? "photo" : "photos"}
+          </span>
         </span>
       </button>
     </div>

@@ -26,7 +26,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { formatBytes } from "@/lib/format"
 import { addOurPictures, dropHandlers } from "@/lib/upload"
-import { cn } from "@/lib/utils"
+import { chipClass, cn } from "@/lib/utils"
 import {
   createFolder,
   deleteFolder,
@@ -151,12 +151,19 @@ export function Library({
             {...dropHandlers((files) => void addToImages(files), setDropping)}
           >
             <div className="flex items-center gap-2">
-              <h2 className="text-sm font-medium">Images</h2>
-              {loose && loose.length > 0 && (
-                <span className="text-xs text-muted-foreground tabular-nums">
-                  {loose.length}
-                </span>
-              )}
+              <div
+                className={cn(
+                  "flex h-10.5 items-center gap-2 rounded-xl px-3.5",
+                  chipClass
+                )}
+              >
+                <h2 className="text-sm font-medium">Images</h2>
+                {loose && loose.length > 0 && (
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    {loose.length}
+                  </span>
+                )}
+              </div>
               <div className="ml-auto flex items-center gap-2">
                 <Button
                   variant="outline"
@@ -215,7 +222,19 @@ export function Library({
               <div key="folders" className={ENTER}>
                 <section className="flex flex-1 flex-col gap-4">
                   <div className="flex items-center gap-2">
-                    <h2 className="text-sm font-medium">Folders</h2>
+                    <div
+                      className={cn(
+                        "flex h-10.5 items-center gap-2 rounded-xl px-3.5",
+                        chipClass
+                      )}
+                    >
+                      <h2 className="text-sm font-medium">Folders</h2>
+                      {folders && folders.length > 0 && (
+                        <span className="text-xs text-muted-foreground tabular-nums">
+                          {folders.length}
+                        </span>
+                      )}
+                    </div>
                     {available && (
                       <Button
                         variant="outline"
