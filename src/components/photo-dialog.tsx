@@ -1,4 +1,5 @@
 import {
+  XIcon,
   DownloadIcon,
   FolderInputIcon,
   ImagesIcon,
@@ -15,8 +16,10 @@ import {
   ActionSpacer,
   ActionText,
 } from "@/components/ui/action-bar"
+import { Button } from "@/components/ui/button"
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogTitle,
@@ -116,11 +119,30 @@ export function PhotoDialog({
 
   return (
     <Dialog open={photo !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="gap-3 p-3 sm:max-w-2xl">
+      <DialogContent
+        className="gap-3 p-3 sm:max-w-2xl"
+        showCloseButton={false}
+        // Open without lighting up a control (the name showed a focus ring).
+        onOpenAutoFocus={(event) => event.preventDefault()}
+      >
         <DialogTitle className="sr-only">{photo?.name}</DialogTitle>
         <DialogDescription className="sr-only">
           A saved photo and what can be done with it.
         </DialogDescription>
+        {/* Close, on its own row above the photo so it never sits on it. */}
+        <div className="flex justify-end">
+          <DialogClose asChild>
+            <Button
+              variant="outline"
+              size="icon"
+              className="size-10.5 rounded-xl"
+              aria-label="Close"
+              title="Close"
+            >
+              <XIcon />
+            </Button>
+          </DialogClose>
+        </div>
         {photo && (
           <>
             <div className="flex max-h-[65svh] items-center justify-center overflow-hidden rounded-lg bg-black/40">
