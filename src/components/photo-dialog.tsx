@@ -237,7 +237,6 @@ export function PhotoDialog({
     photo &&
     onPrompt({
       title: "Delete this picture?",
-      description: "This can't be undone.",
       confirm: "Delete",
       danger: true,
       onConfirm: async () => {

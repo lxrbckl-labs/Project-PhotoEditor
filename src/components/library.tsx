@@ -150,8 +150,6 @@ export function Library({
   const remove = (folder: Folder) =>
     onPrompt({
       title: "Delete this folder?",
-      description:
-        folder.count === 0 ? undefined : "Its photos go back to Images.",
       confirm: "Delete",
       danger: true,
       onConfirm: async () => {
@@ -358,7 +356,6 @@ function FolderView({
   const leave = () =>
     onPrompt({
       title: "Leave this album?",
-      description: "Your photos in it go back to Images.",
       confirm: "Leave",
       danger: true,
       onConfirm: async () => {
