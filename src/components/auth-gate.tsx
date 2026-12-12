@@ -1,5 +1,7 @@
 import * as React from "react"
 
+import { createPortal } from "react-dom"
+
 import App from "@/App"
 import Heatwave from "@/components/heatwave"
 import { LoginScreen } from "@/components/login-screen"
@@ -70,11 +72,18 @@ export function AuthGate() {
           This copy of Photo Editor has no server to sign in to.
         </div>
       ) : null}
-      <Toaster
-        position={
-          state.kind === "in" ? state.user.settings.toastPosition : "top-center"
-        }
-      />
+      {/* Notifications live at the top of the page, outside everything
+          else, so an open dialog (and its blurred backdrop) never covers them. */}
+      {createPortal(
+        <Toaster
+          position={
+            state.kind === "in"
+              ? state.user.settings.toastPosition
+              : "top-center"
+          }
+        />,
+        document.body
+      )}
     </div>
   )
 }
