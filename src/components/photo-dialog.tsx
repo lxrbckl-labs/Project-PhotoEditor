@@ -13,6 +13,7 @@ import {
   ActionButton,
   ActionDivider,
   ActionSpacer,
+  ActionText,
 } from "@/components/ui/action-bar"
 import {
   Dialog,
@@ -130,19 +131,18 @@ export function PhotoDialog({
               />
             </div>
             <ActionBar label={`Actions for ${photo.name}`}>
-              <div className="flex min-w-0 shrink flex-col px-1.5 leading-tight">
-                <div className="-ml-1.5 min-w-0">
-                  <InlineName
-                    value={photo.name}
-                    label="Photo name"
-                    onSave={rename}
-                    className="text-sm font-medium"
-                  />
-                </div>
-                <span className="text-[11px] text-muted-foreground tabular-nums">
-                  {formatBytes(photo.bytes)} · {folder ? folder.name : "Images"}
-                </span>
+              {/* The name, tap to rename, sized like a button in the bar. */}
+              <div className="min-w-0 shrink">
+                <InlineName
+                  value={photo.name}
+                  label="Photo name"
+                  onSave={rename}
+                  className="h-8 px-2 py-0 text-[13px] leading-8 font-medium"
+                />
               </div>
+              <ActionText className="px-0">
+                in {folder ? folder.name : "Images"}
+              </ActionText>
               <ActionSpacer />
               <ActionDivider />
               <DropdownMenu>
@@ -150,6 +150,7 @@ export function PhotoDialog({
                   <ActionButton
                     icon={<FolderInputIcon />}
                     label="Move to folder"
+                    title={`In ${folder ? folder.name : "Images"}. Move to…`}
                   />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="min-w-52">
@@ -179,16 +180,23 @@ export function PhotoDialog({
                 </DropdownMenuContent>
               </DropdownMenu>
               <ActionButton
-                icon={<DownloadIcon />}
-                label="Download"
-                onClick={() => void save()}
-              />
-              <ActionButton
                 icon={<Trash2Icon />}
                 label="Delete"
                 tone="danger"
                 onClick={remove}
               />
+              <ActionDivider />
+              <ActionButton
+                primary
+                icon={<DownloadIcon />}
+                label="Download"
+                title={`Download, ${formatBytes(photo.bytes)}`}
+                onClick={() => void save()}
+              >
+                <span className="hidden items-center self-stretch border-l border-primary-foreground/25 pl-2 text-xs font-normal tabular-nums opacity-70 @md:flex">
+                  {formatBytes(photo.bytes)}
+                </span>
+              </ActionButton>
             </ActionBar>
           </>
         )}
