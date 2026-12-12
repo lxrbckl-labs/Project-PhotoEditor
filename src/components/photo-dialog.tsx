@@ -15,7 +15,6 @@ import {
   ActionButton,
   ActionDivider,
   ActionSpacer,
-  ActionText,
 } from "@/components/ui/action-bar"
 import { Button } from "@/components/ui/button"
 import {
@@ -335,9 +334,6 @@ export function PhotoDialog({
                   className="h-8 max-w-[min(16rem,40vw)] px-2 py-0 text-[13px] leading-8 font-medium"
                 />
               </div>
-              <ActionText className="px-0">
-                in {folder ? folder.name : "Images"}
-              </ActionText>
               <ActionSpacer />
               <ActionDivider />
               <DropdownMenu>
