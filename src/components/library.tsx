@@ -24,7 +24,6 @@ import {
   ActionSpacer,
 } from "@/components/ui/action-bar"
 import { Button } from "@/components/ui/button"
-import { formatBytes } from "@/lib/format"
 import { addOurPictures, dropHandlers } from "@/lib/upload"
 import { chipClass, cn } from "@/lib/utils"
 import {
@@ -514,7 +513,9 @@ function FolderView({
                     originOf(event.currentTarget.firstElementChild!)
                   )
                 }
-                className="group flex w-32 flex-col gap-1.5 text-left outline-none"
+                className="group block size-32 outline-none"
+                title={photo.name}
+                aria-label={photo.name}
               >
                 <div className="size-32 overflow-hidden rounded-xl border border-input bg-muted group-focus-visible:ring-2 group-focus-visible:ring-ring">
                   <img
@@ -523,12 +524,6 @@ function FolderView({
                     loading="lazy"
                     className="size-full object-cover transition-transform duration-300 group-hover:scale-105 motion-reduce:transition-none"
                   />
-                </div>
-                <div className={cn("rounded-lg px-2 py-1", chipClass)}>
-                  <p className="truncate text-xs font-medium">{photo.name}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {formatBytes(photo.bytes)}
-                  </p>
                 </div>
               </button>
             ))}
