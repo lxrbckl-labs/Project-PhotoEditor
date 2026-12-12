@@ -14,7 +14,7 @@ import { AnimateSize } from "@/components/animate-size"
 import { FolderIcon, FolderRow } from "@/components/folder-row"
 import { ImagesRow } from "@/components/images-row"
 import { InlineName } from "@/components/inline-name"
-import { PhotoDialog } from "@/components/photo-dialog"
+import { originOf, PhotoDialog, type Origin } from "@/components/photo-dialog"
 import { PersonAvatar, ShareDialog } from "@/components/share-dialog"
 import type { Prompt } from "@/components/prompt-dialog"
 import {
@@ -78,6 +78,12 @@ export function Library({
   const open = folders?.find((folder) => folder.id === openId) ?? null
   /** The photo shown large, by id so it follows renames and moves. */
   const [shownId, setShownId] = React.useState<number | null>(null)
+  /** Where the shown photo's thumbnail was, so it opens out of it. */
+  const [shownFrom, setShownFrom] = React.useState<Origin | null>(null)
+  const show = (photo: Photo, from: Origin) => {
+    setShownFrom(from)
+    setShownId(photo.id)
+  }
   const shown = photos?.find((photo) => photo.id === shownId) ?? null
   /** Images holds only pictures that are in no folder. */
   const loose = photos?.filter((photo) => photo.folderId === null) ?? null
@@ -180,10 +186,7 @@ export function Library({
             <AnimateSize>
               {loose && loose.length > 0 && (
                 <div className={cn("pt-3", ENTER)}>
-                  <ImagesRow
-                    photos={loose}
-                    onSelect={(photo) => setShownId(photo.id)}
-                  />
+                  <ImagesRow photos={loose} onSelect={show} />
                 </div>
               )}
               <input
@@ -214,7 +217,7 @@ export function Library({
                   onRename={(name) => rename(open, name)}
                   onDelete={() => remove(open)}
                   onChanged={onChanged}
-                  onSelect={(photo) => setShownId(photo.id)}
+                  onSelect={show}
                   onPrompt={onPrompt}
                 />
               </div>
@@ -271,6 +274,7 @@ export function Library({
       </div>
       <PhotoDialog
         photo={shown}
+        from={shownFrom}
         folders={folders ?? []}
         onClose={() => setShownId(null)}
         onChanged={onChanged}
@@ -296,7 +300,7 @@ function FolderView({
   onDelete: () => void
   onChanged: () => void
   /** Show one of its photos large. */
-  onSelect: (photo: Photo) => void
+  onSelect: (photo: Photo, from: Origin) => void
   onPrompt: (prompt: Prompt) => void
 }) {
   const [sharing, setSharing] = React.useState(false)
@@ -495,18 +499,24 @@ function FolderView({
             Empty. Save edited photos here from the editor, or drop them here.
           </button>
         ) : (
+          // Same size as the Images row: 8rem squares, as many as fit.
           <div
-            className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
+            className="grid grid-cols-[repeat(auto-fill,8rem)] gap-2.5"
             data-testid="photos"
           >
             {photos.map((photo) => (
               <button
                 key={photo.id}
                 type="button"
-                onClick={() => onSelect(photo)}
-                className="group overflow-hidden border border-input bg-input/20 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={(event) =>
+                  onSelect(
+                    photo,
+                    originOf(event.currentTarget.firstElementChild!)
+                  )
+                }
+                className="group flex w-32 flex-col gap-1.5 text-left outline-none"
               >
-                <div className="aspect-square overflow-hidden bg-muted">
+                <div className="size-32 overflow-hidden rounded-xl border border-input bg-muted group-focus-visible:ring-2 group-focus-visible:ring-ring">
                   <img
                     src={thumbUrl(photo.id)}
                     alt=""
@@ -514,7 +524,7 @@ function FolderView({
                     className="size-full object-cover transition-transform duration-300 group-hover:scale-105 motion-reduce:transition-none"
                   />
                 </div>
-                <div className="px-3 py-2">
+                <div className={cn("rounded-lg px-2 py-1", chipClass)}>
                   <p className="truncate text-xs font-medium">{photo.name}</p>
                   <p className="text-xs text-muted-foreground">
                     {formatBytes(photo.bytes)}
@@ -527,7 +537,7 @@ function FolderView({
               onClick={() => inputRef.current?.click()}
               aria-label="Add photos to this folder"
               title="Add photos edited here"
-              className="flex aspect-square items-center justify-center rounded-xl border border-dashed border-input text-muted-foreground transition-colors outline-none hover:bg-input/30 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex size-32 items-center justify-center rounded-xl border border-dashed border-input text-muted-foreground transition-colors outline-none hover:bg-input/30 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
               <PlusIcon className="size-6" />
             </button>

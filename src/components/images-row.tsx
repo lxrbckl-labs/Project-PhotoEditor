@@ -1,6 +1,7 @@
 import * as React from "react"
 
 import { thumbUrl, type Photo } from "@/lib/library"
+import { originOf, type Origin } from "@/components/photo-dialog"
 
 /**
  * The Images queue: saved pictures that are in no folder, newest first, in
@@ -11,7 +12,8 @@ export function ImagesRow({
   onSelect,
 }: {
   photos: Photo[]
-  onSelect: (photo: Photo) => void
+  /** Open a photo; `from` is where its thumbnail is, to open out of it. */
+  onSelect: (photo: Photo, from: Origin) => void
 }) {
   const rowRef = React.useRef<HTMLDivElement>(null)
 
@@ -41,9 +43,9 @@ export function ImagesRow({
         <button
           key={photo.id}
           type="button"
-          onClick={() => onSelect(photo)}
+          onClick={(event) => onSelect(photo, originOf(event.currentTarget))}
           title={photo.name}
-          className="group/image relative size-24 shrink-0 overflow-hidden border border-input outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="group/image relative size-32 shrink-0 overflow-hidden rounded-xl border border-input outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <img
             src={thumbUrl(photo.id)}

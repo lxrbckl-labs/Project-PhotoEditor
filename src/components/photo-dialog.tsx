@@ -1,3 +1,4 @@
+import * as React from "react"
 import {
   XIcon,
   DownloadIcon,
@@ -38,10 +39,37 @@ import {
   fetchPhoto,
   fileUrl,
   FOLDER_COLORS,
+  thumbUrl,
   updatePhoto,
   type Folder,
   type Photo,
 } from "@/lib/library"
+import { cn } from "@/lib/utils"
+
+/** Where a photo was opened from: its thumbnail's box and the picture's shape. */
+export type Origin = { rect: DOMRect; aspect: number }
+
+/** The origin of a thumbnail element (or one holding the thumbnail's img). */
+export function originOf(element: Element): Origin {
+  const img =
+    element instanceof HTMLImageElement ? element : element.querySelector("img")
+  const aspect =
+    img && img.naturalWidth > 0 ? img.naturalWidth / img.naturalHeight : 1
+  return { rect: element.getBoundingClientRect(), aspect }
+}
+
+/** Gap kept around the dialog, and its padding (Tailwind's 2rem and p-3). */
+const EDGE = 32
+const PADDING = 12
+const MAX_WIDTH = 672 // sm:max-w-2xl
+
+/** The photo's size in the dialog: as large as fits, its shape kept. */
+function photoSize(aspect: number) {
+  const width = Math.min(MAX_WIDTH, window.innerWidth - EDGE) - PADDING * 2
+  const height = window.innerHeight * 0.65
+  const w = Math.min(width, height * aspect)
+  return { w: Math.round(w), h: Math.round(w / aspect) }
+}
 
 const fail = (error: unknown) =>
   toast.error(error instanceof Error ? error.message : String(error))
@@ -54,12 +82,15 @@ const fail = (error: unknown) =>
  */
 export function PhotoDialog({
   photo,
+  from,
   folders,
   onClose,
   onChanged,
   onPrompt,
 }: {
   photo: Photo | null
+  /** The thumbnail it was opened from: the photo grows out of it. */
+  from: Origin | null
   folders: Folder[]
   onClose: () => void
   /** Reload the library after a change. */
@@ -67,6 +98,48 @@ export function PhotoDialog({
   onPrompt: (prompt: Prompt) => void
 }) {
   const folder = folders.find((each) => each.id === photo?.folderId) ?? null
+  const size = from ? photoSize(from.aspect) : null
+  const [loaded, setLoaded] = React.useState<number | null>(null)
+
+  // Grow the photo out of its thumbnail: start on top of the thumbnail,
+  // cropped square like it, and open out to its place in the dialog.
+  // (Done as the box appears: the dialog mounts its content a render after
+  // it opens.)
+  const photoId = photo?.id ?? null
+  const origin = from?.rect ?? null
+  const boxRef = React.useCallback(
+    (box: HTMLDivElement | null) => {
+      if (!box || photoId === null || !origin) return
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
+      // Measure where it rests, not where a running opening has it.
+      for (const running of box.getAnimations()) running.cancel()
+      const end = box.getBoundingClientRect()
+      if (end.width === 0 || end.height === 0) return
+      const scale = Math.max(
+        origin.width / end.width,
+        origin.height / end.height
+      )
+      const dx = origin.left + origin.width / 2 - (end.left + end.width / 2)
+      const dy = origin.top + origin.height / 2 - (end.top + end.height / 2)
+      const insetX = Math.max(0, (end.width * scale - origin.width) / 2 / scale)
+      const insetY = Math.max(
+        0,
+        (end.height * scale - origin.height) / 2 / scale
+      )
+      const radius = 12 / scale
+      box.animate(
+        [
+          {
+            transform: `translate(${dx}px, ${dy}px) scale(${scale})`,
+            clipPath: `inset(${insetY}px ${insetX}px round ${radius}px)`,
+          },
+          { transform: "none", clipPath: "inset(0px 0px round 0px)" },
+        ],
+        { duration: 380, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" }
+      )
+    },
+    [photoId, origin]
+  )
 
   const move = async (target: Folder | null) => {
     if (!photo) return
@@ -121,6 +194,10 @@ export function PhotoDialog({
     <Dialog open={photo !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         className="gap-3 p-3 sm:max-w-2xl"
+        // The photo itself does the opening; the panel only fades in.
+        style={
+          from ? ({ "--tw-enter-scale": 1 } as React.CSSProperties) : undefined
+        }
         showCloseButton={false}
         // Open without lighting up a control (the name showed a focus ring).
         onOpenAutoFocus={(event) => event.preventDefault()}
@@ -145,13 +222,41 @@ export function PhotoDialog({
         </div>
         {photo && (
           <>
-            <div className="flex max-h-[65svh] items-center justify-center overflow-hidden bg-black/40">
-              <img
-                src={fileUrl(photo.id)}
-                alt={photo.name}
-                className="max-h-[65svh] w-auto max-w-full object-contain"
-              />
-            </div>
+            {size ? (
+              // Sized up front from the thumbnail's shape, so it can open
+              // out of it at once: the thumbnail shows until the full photo
+              // has loaded over it.
+              <div className="flex justify-center">
+                <div
+                  ref={boxRef}
+                  className="relative z-10 overflow-hidden bg-black/40"
+                  style={{ width: size.w, height: size.h }}
+                >
+                  <img
+                    src={thumbUrl(photo.id)}
+                    alt=""
+                    className="absolute inset-0 size-full object-cover"
+                  />
+                  <img
+                    src={fileUrl(photo.id)}
+                    alt={photo.name}
+                    onLoad={() => setLoaded(photo.id)}
+                    className={cn(
+                      "absolute inset-0 size-full object-contain transition-opacity duration-200",
+                      loaded === photo.id ? "opacity-100" : "opacity-0"
+                    )}
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="flex max-h-[65svh] items-center justify-center overflow-hidden bg-black/40">
+                <img
+                  src={fileUrl(photo.id)}
+                  alt={photo.name}
+                  className="max-h-[65svh] w-auto max-w-full object-contain"
+                />
+              </div>
+            )}
             <ActionBar label={`Actions for ${photo.name}`}>
               {/* The name, tap to rename, sized like a button in the bar. */}
               <div className="min-w-0 shrink">
