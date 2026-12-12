@@ -30,6 +30,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { formatBytes } from "@/lib/format"
@@ -264,7 +265,8 @@ export function PhotoDialog({
                   value={photo.name}
                   label="Photo name"
                   onSave={rename}
-                  className="h-8 px-2 py-0 text-[13px] leading-8 font-medium"
+                  // Long names are cut short (…) so the bar never runs over.
+                  className="h-8 max-w-[min(16rem,40vw)] px-2 py-0 text-[13px] leading-8 font-medium"
                 />
               </div>
               <ActionText className="px-0">
@@ -282,13 +284,6 @@ export function PhotoDialog({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="min-w-52">
                   <DropdownMenuLabel>Move to</DropdownMenuLabel>
-                  <DropdownMenuItem
-                    disabled={folder === null}
-                    onSelect={() => void move(null)}
-                  >
-                    <ImagesIcon />
-                    Images (no folder)
-                  </DropdownMenuItem>
                   {folders.map((each) => (
                     <DropdownMenuItem
                       key={each.id}
@@ -304,6 +299,15 @@ export function PhotoDialog({
                       <span className="truncate">{each.name}</span>
                     </DropdownMenuItem>
                   ))}
+                  {/* Out of every folder: its own section, like New Folder. */}
+                  {folders.length > 0 && <DropdownMenuSeparator />}
+                  <DropdownMenuItem
+                    disabled={folder === null}
+                    onSelect={() => void move(null)}
+                  >
+                    <ImagesIcon />
+                    Images
+                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
               <ActionButton
