@@ -219,6 +219,32 @@ describe("Library", () => {
     expect(mine.addPhoto(b.id, photo("edit-1.jpg")).saved).toBe(true)
   })
 
+  it("keeps an imported picture's original, so re-saving it is refused", () => {
+    const original = new TextEncoder().encode("the original")
+    const first = mine.addPhoto(null, {
+      ...photo("edit.jpg"),
+      source: original,
+    })
+    expect(first.saved).toBe(true)
+    if (!first.saved) return
+    mine.deletePhoto(first.photo.id)
+    // Back from an export: the bytes, plus the original's hash.
+    const back = mine.addPhoto(null, {
+      ...photo("edit.jpg"),
+      sourceHash: first.photo.sourceHash,
+    })
+    expect(back.saved).toBe(true)
+    if (!back.saved) return
+    expect(back.photo.sourceHash).toBe(first.photo.sourceHash)
+    // Another edit of that same original is still a copy.
+    expect(
+      mine.addPhoto(null, { ...photo("edit-2.jpg"), source: original }).saved
+    ).toBe(false)
+    // A hash that is not one is ignored.
+    const odd = mine.addPhoto(null, { ...photo("odd.jpg"), sourceHash: "nope" })
+    expect(odd.saved && odd.photo.sourceHash === odd.photo.hash).toBe(true)
+  })
+
   it("upgrades a library from before the queue", () => {
     const dir = mkdtempSync(join(tmpdir(), "photoeditor-"))
     try {

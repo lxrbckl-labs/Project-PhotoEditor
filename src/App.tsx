@@ -499,6 +499,7 @@ export function App({ user, onUser, onSignOut }: AppProps) {
         onOpenChange={setSettingsOpen}
         onUser={onUser}
         onSignOut={onSignOut}
+        onLibraryChanged={() => void refreshFolders()}
       />
 
       {selected ? (

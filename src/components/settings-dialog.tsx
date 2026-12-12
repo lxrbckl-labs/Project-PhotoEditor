@@ -1,5 +1,12 @@
 import * as React from "react"
-import { CameraIcon, LogOutIcon, Trash2Icon, UploadIcon } from "lucide-react"
+import {
+  ArchiveRestoreIcon,
+  CameraIcon,
+  FileArchiveIcon,
+  LogOutIcon,
+  Trash2Icon,
+  UploadIcon,
+} from "lucide-react"
 import { toast } from "sonner"
 
 import { AvatarCrop } from "@/components/avatar-crop"
@@ -27,6 +34,8 @@ import {
   type Position,
   type User,
 } from "@/lib/auth"
+import { download } from "@/lib/image"
+import { runExport, runImport } from "@/lib/transfer"
 import { cn } from "@/lib/utils"
 
 const fail = (error: unknown) =>
@@ -73,6 +82,7 @@ export function SettingsDialog({
   onOpenChange,
   onUser,
   onSignOut,
+  onLibraryChanged,
 }: {
   user: User
   open: boolean
@@ -80,8 +90,27 @@ export function SettingsDialog({
   /** The account changed: show the new version everywhere. */
   onUser: (user: User) => void
   onSignOut: () => void
+  /** Folders or pictures were imported: load them again. */
+  onLibraryChanged: () => void
 }) {
   const fileRef = React.useRef<HTMLInputElement>(null)
+  const zipRef = React.useRef<HTMLInputElement>(null)
+  /** An export or import is running; one at a time. */
+  const [moving, setMoving] = React.useState<"export" | "import" | null>(null)
+
+  const exportAll = async () => {
+    setMoving("export")
+    await runExport(user.id, download)
+    setMoving(null)
+  }
+
+  const importZip = async (archive: File) => {
+    setMoving("import")
+    const result = await runImport(archive)
+    setMoving(null)
+    if (result && (result.added > 0 || result.foldersMade > 0))
+      onLibraryChanged()
+  }
   /** A picture being cropped before it becomes the profile photo. */
   const [cropping, setCropping] = React.useState<File | null>(null)
   const [busyPhoto, setBusyPhoto] = React.useState(false)
@@ -229,6 +258,50 @@ export function SettingsDialog({
                 ? placeToasts(position)
                 : placeAvatar(position))
             }
+          />
+        </section>
+
+        {/* Your library as one zip: take it out, or bring one back in. */}
+        <section className="space-y-3 p-5">
+          <div>
+            <h3 className="text-sm font-medium">Your library</h3>
+            <p className="text-xs text-muted-foreground">
+              Export your folders and pictures as one zip, or import one.
+              Folders you already have are filled in, and pictures already saved
+              are skipped, so nothing is doubled.
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <Button
+              variant="outline"
+              className="h-10.5 rounded-xl"
+              disabled={moving !== null}
+              onClick={() => void exportAll()}
+            >
+              <FileArchiveIcon />
+              {moving === "export" ? "Exporting…" : "Export"}
+            </Button>
+            <Button
+              variant="outline"
+              className="h-10.5 rounded-xl"
+              disabled={moving !== null}
+              onClick={() => zipRef.current?.click()}
+            >
+              <ArchiveRestoreIcon />
+              {moving === "import" ? "Importing…" : "Import"}
+            </Button>
+          </div>
+          <input
+            ref={zipRef}
+            type="file"
+            accept=".zip,application/zip"
+            className="hidden"
+            data-testid="import-input"
+            onChange={(event) => {
+              const archive = event.target.files?.[0]
+              event.target.value = ""
+              if (archive) void importZip(archive)
+            }}
           />
         </section>
       </DialogContent>

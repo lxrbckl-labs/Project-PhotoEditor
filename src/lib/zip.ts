@@ -84,3 +84,77 @@ export async function zip(entries: ZipEntry[]): Promise<Blob> {
 
   return new Blob([...parts, ...directory, end], { type: "application/zip" })
 }
+
+/**
+ * Read the files out of a zip: ours (stored) and ones made by other tools
+ * (deflated, as Finder's "Compress" makes them). Folders and the extra files
+ * macOS adds (__MACOSX, .DS_Store) are left out. Each file's checksum is
+ * checked, so a damaged archive is refused rather than half read.
+ */
+export async function unzip(archive: Blob): Promise<ZipEntry[]> {
+  const bytes = new Uint8Array(await archive.arrayBuffer())
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const broken = () => new Error("That zip file is damaged or not a zip.")
+
+  // The end record sits in the last 22 bytes, plus up to 64 KB of comment.
+  let end = -1
+  for (
+    let at = bytes.length - 22;
+    at >= Math.max(0, bytes.length - 65_557);
+    at--
+  ) {
+    if (view.getUint32(at, true) === 0x06054b50) {
+      end = at
+      break
+    }
+  }
+  if (end < 0) throw broken()
+  const count = view.getUint16(end + 10, true)
+  let at = view.getUint32(end + 16, true)
+
+  const decoder = new TextDecoder()
+  const entries: ZipEntry[] = []
+  for (let index = 0; index < count; index++) {
+    if (at + 46 > bytes.length || view.getUint32(at, true) !== 0x02014b50)
+      throw broken()
+    const method = view.getUint16(at + 10, true)
+    const checksum = view.getUint32(at + 16, true)
+    const packed = view.getUint32(at + 20, true)
+    const nameLength = view.getUint16(at + 28, true)
+    const extraLength = view.getUint16(at + 30, true)
+    const commentLength = view.getUint16(at + 32, true)
+    const local = view.getUint32(at + 42, true)
+    const name = decoder.decode(bytes.subarray(at + 46, at + 46 + nameLength))
+    at += 46 + nameLength + extraLength + commentLength
+
+    const skip =
+      name.endsWith("/") ||
+      name.startsWith("__MACOSX/") ||
+      name.split("/").pop()!.startsWith("._") ||
+      name.endsWith(".DS_Store")
+    if (skip) continue
+
+    if (view.getUint32(local, true) !== 0x04034b50) throw broken()
+    const start =
+      local +
+      30 +
+      view.getUint16(local + 26, true) +
+      view.getUint16(local + 28, true)
+    if (start + packed > bytes.length) throw broken()
+    const raw = bytes.slice(start, start + packed)
+    let data: Uint8Array<ArrayBuffer>
+    if (method === 0) data = raw
+    else if (method === 8)
+      data = new Uint8Array(
+        await new Response(
+          new Blob([raw])
+            .stream()
+            .pipeThrough(new DecompressionStream("deflate-raw"))
+        ).arrayBuffer()
+      )
+    else throw new Error(`“${name}” is packed in a way this cannot read.`)
+    if (crc32(data) !== checksum) throw broken()
+    entries.push({ name, data: new Blob([data]) })
+  }
+  return entries
+}

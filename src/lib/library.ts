@@ -191,7 +191,9 @@ export async function storePhoto(
   file: Blob,
   name: string,
   edited: boolean,
-  source?: Blob
+  source?: Blob,
+  /** The original's SHA-256, when the original itself is not at hand. */
+  sourceHash?: string
 ): Promise<Photo> {
   const form = new FormData()
   form.set("file", file, name)
@@ -199,6 +201,7 @@ export async function storePhoto(
   form.set("name", name)
   form.set("edited", String(edited))
   if (source) form.set("source", source, "source")
+  else if (sourceHash) form.set("sourceHash", sourceHash)
   const query = folderId === null ? "" : `?folderId=${folderId}`
   return call<Photo>(`/photos${query}`, { method: "POST", body: form })
 }

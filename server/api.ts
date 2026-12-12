@@ -14,6 +14,7 @@ import {
   cleanName,
   cleanSettings,
   isColor,
+  isSha256,
   type Library,
   type User,
   type UserLibrary,
@@ -48,7 +49,7 @@ import { readStamp } from "../shared/marker.ts"
  *   POST   /api/folders/:id/photos           add a photo to it (as POST /api/photos)
  *   GET    /api/photos                       every photo, newest first (the Images queue)
  *   POST   /api/photos                       save a photo (multipart: file, thumb, name,
- *                                            source?; ?folderId=). 422 unless the file
+ *                                            source? or sourceHash?; ?folderId=). 422 unless the file
  *                                            carries Photo Editor's mark (server/marker.ts);
  *                                            409 with the saved photo when the picture is
  *                                            already saved
@@ -165,6 +166,10 @@ async function savePhoto(
       source instanceof Blob
         ? new Uint8Array(await source.arrayBuffer())
         : undefined,
+    // From an import: the original's hash, kept from the export.
+    sourceHash: isSha256(form.get("sourceHash"))
+      ? (form.get("sourceHash") as string)
+      : undefined,
   })
   if (!result.saved)
     throw new HttpError(409, "This picture is already saved.", result.existing)

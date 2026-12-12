@@ -153,13 +153,13 @@ export function Library({
             <div className="flex items-center gap-2">
               <div
                 className={cn(
-                  "flex h-10.5 items-center gap-2 rounded-xl px-3.5",
+                  "flex h-10.5 items-center gap-2 rounded-xl px-3.5 leading-none [&>*]:leading-none",
                   chipClass
                 )}
               >
                 <h2 className="text-sm font-medium">Images</h2>
                 {loose && loose.length > 0 && (
-                  <span className="text-xs text-muted-foreground tabular-nums">
+                  <span className="text-sm text-muted-foreground tabular-nums">
                     {loose.length}
                   </span>
                 )}
@@ -224,13 +224,13 @@ export function Library({
                   <div className="flex items-center gap-2">
                     <div
                       className={cn(
-                        "flex h-10.5 items-center gap-2 rounded-xl px-3.5",
+                        "flex h-10.5 items-center gap-2 rounded-xl px-3.5 leading-none [&>*]:leading-none",
                         chipClass
                       )}
                     >
                       <h2 className="text-sm font-medium">Folders</h2>
                       {folders && folders.length > 0 && (
-                        <span className="text-xs text-muted-foreground tabular-nums">
+                        <span className="text-sm text-muted-foreground tabular-nums">
                           {folders.length}
                         </span>
                       )}

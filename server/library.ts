@@ -95,7 +95,16 @@ export type NewPhoto = {
   edited: boolean
   /** The original the photo was edited from; leave out when it is the original. */
   source?: Uint8Array
+  /**
+   * SHA-256 (hex) of the original, when the original itself is not at hand:
+   * a photo coming back from an export keeps what it was made from.
+   */
+  sourceHash?: string
 }
+
+/** True for a SHA-256 written as 64 lowercase hex digits. */
+export const isSha256 = (value: unknown): value is string =>
+  typeof value === "string" && /^[0-9a-f]{64}$/.test(value)
 
 /** What saving a photo did: saved it, or found the same picture already saved. */
 export type AddResult =
@@ -962,7 +971,11 @@ export class UserLibrary {
     now = Date.now()
   ): AddResult {
     const hash = sha256(photo.data)
-    const sourceHash = photo.source ? sha256(photo.source) : hash
+    const sourceHash = photo.source
+      ? sha256(photo.source)
+      : isSha256(photo.sourceHash)
+        ? photo.sourceHash
+        : hash
     const existing = this.findByHash(hash, sourceHash)
     if (existing) return { saved: false, existing }
     const { lastInsertRowid } = this.db
