@@ -48,7 +48,12 @@ import {
 import { cn } from "@/lib/utils"
 
 /** Where a photo was opened from: its thumbnail's box and the picture's shape. */
-export type Origin = { rect: DOMRect; aspect: number }
+export type Origin = {
+  rect: DOMRect
+  aspect: number
+  /** The thumbnail itself, to find where it is when the photo closes. */
+  element?: Element
+}
 
 /** The origin of a thumbnail element (or one holding the thumbnail's img). */
 export function originOf(element: Element): Origin {
@@ -56,8 +61,32 @@ export function originOf(element: Element): Origin {
     element instanceof HTMLImageElement ? element : element.querySelector("img")
   const aspect =
     img && img.naturalWidth > 0 ? img.naturalWidth / img.naturalHeight : 1
-  return { rect: element.getBoundingClientRect(), aspect }
+  return { rect: element.getBoundingClientRect(), aspect, element }
 }
+
+/**
+ * The photo box's look while it sits on a thumbnail at `thumb`, given where
+ * the box rests (`end`): moved and scaled onto it, cropped square like it.
+ */
+function onThumbnail(end: DOMRect, thumb: DOMRect): Keyframe {
+  const scale = Math.max(thumb.width / end.width, thumb.height / end.height)
+  const dx = thumb.left + thumb.width / 2 - (end.left + end.width / 2)
+  const dy = thumb.top + thumb.height / 2 - (end.top + end.height / 2)
+  const insetX = Math.max(0, (end.width * scale - thumb.width) / 2 / scale)
+  const insetY = Math.max(0, (end.height * scale - thumb.height) / 2 / scale)
+  return {
+    transform: `translate(${dx}px, ${dy}px) scale(${scale})`,
+    clipPath: `inset(${insetY}px ${insetX}px round ${12 / scale}px)`,
+  }
+}
+
+const AT_REST: Keyframe = {
+  transform: "none",
+  clipPath: "inset(0px 0px round 0px)",
+}
+const EASE = "cubic-bezier(0.2, 0.8, 0.2, 1)"
+const reducedMotion = () =>
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches
 
 /** Gap kept around the dialog, and its padding (Tailwind's 2rem and p-3). */
 const EDGE = 32
@@ -108,36 +137,69 @@ export function PhotoDialog({
   // it opens.)
   const photoId = photo?.id ?? null
   const origin = from?.rect ?? null
+  const photoBox = React.useRef<HTMLDivElement | null>(null)
+  const contentRef = React.useRef<HTMLDivElement>(null)
+  const closing = React.useRef(false)
+
+  // Close the way it opened: the photo shrinks back into its thumbnail
+  // (wherever that is now) while the rest of the panel fades away.
+  const close = async () => {
+    const box = photoBox.current
+    const content = contentRef.current
+    const thumb = from?.element
+    if (closing.current) return
+    if (
+      !box ||
+      !content ||
+      !thumb?.isConnected ||
+      reducedMotion() ||
+      thumb.getBoundingClientRect().width === 0
+    ) {
+      onClose()
+      return
+    }
+    closing.current = true
+    for (const running of box.getAnimations()) running.cancel()
+    const end = box.getBoundingClientRect()
+    const target = thumb.getBoundingClientRect()
+    const timing = { duration: 320, easing: EASE, fill: "forwards" as const }
+    const fade = {
+      duration: 200,
+      easing: "ease-out",
+      fill: "forwards" as const,
+    }
+    const running = [
+      box.animate([AT_REST, onThumbnail(end, target)], timing),
+      // The panel around the photo: its other parts, its fill and edge.
+      ...[...content.children]
+        .filter((child) => !child.contains(box))
+        .map((child) => child.animate([{ opacity: 1 }, { opacity: 0 }], fade)),
+      content.animate(
+        [{}, { backgroundColor: "transparent", boxShadow: "none" }],
+        fade
+      ),
+      ...[...document.querySelectorAll('[data-slot="dialog-overlay"]')].map(
+        (overlay) => overlay.animate([{ opacity: 1 }, { opacity: 0 }], timing)
+      ),
+    ]
+    await Promise.allSettled(running.map((each) => each.finished))
+    closing.current = false
+    onClose()
+  }
+
   const boxRef = React.useCallback(
     (box: HTMLDivElement | null) => {
+      photoBox.current = box
       if (!box || photoId === null || !origin) return
-      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
+      if (reducedMotion()) return
       // Measure where it rests, not where a running opening has it.
       for (const running of box.getAnimations()) running.cancel()
       const end = box.getBoundingClientRect()
       if (end.width === 0 || end.height === 0) return
-      const scale = Math.max(
-        origin.width / end.width,
-        origin.height / end.height
-      )
-      const dx = origin.left + origin.width / 2 - (end.left + end.width / 2)
-      const dy = origin.top + origin.height / 2 - (end.top + end.height / 2)
-      const insetX = Math.max(0, (end.width * scale - origin.width) / 2 / scale)
-      const insetY = Math.max(
-        0,
-        (end.height * scale - origin.height) / 2 / scale
-      )
-      const radius = 12 / scale
-      box.animate(
-        [
-          {
-            transform: `translate(${dx}px, ${dy}px) scale(${scale})`,
-            clipPath: `inset(${insetY}px ${insetX}px round ${radius}px)`,
-          },
-          { transform: "none", clipPath: "inset(0px 0px round 0px)" },
-        ],
-        { duration: 380, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" }
-      )
+      box.animate([onThumbnail(end, origin), AT_REST], {
+        duration: 380,
+        easing: EASE,
+      })
     },
     [photoId, origin]
   )
@@ -192,8 +254,12 @@ export function PhotoDialog({
     })
 
   return (
-    <Dialog open={photo !== null} onOpenChange={(open) => !open && onClose()}>
+    <Dialog
+      open={photo !== null}
+      onOpenChange={(open) => !open && void close()}
+    >
       <DialogContent
+        ref={contentRef}
         className="gap-3 p-3 sm:max-w-2xl"
         // The photo itself does the opening; the panel only fades in.
         style={
