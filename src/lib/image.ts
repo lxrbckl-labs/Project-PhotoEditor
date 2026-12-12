@@ -56,6 +56,19 @@ function onLocalDevServer() {
  * Safari leaves in-page downloads stuck at "Zero KB — stopped". Everywhere
  * else it is a normal browser download through a data: URL.
  */
+/** True on a touch device whose browser can share this picture as a file. */
+function phoneShare(blob: Blob, filename: string): boolean {
+  if (!window.matchMedia("(pointer: coarse)").matches) return false
+  if (typeof navigator.canShare !== "function") return false
+  try {
+    return navigator.canShare({
+      files: [new File([blob], filename, { type: blob.type })],
+    })
+  } catch {
+    return false
+  }
+}
+
 export async function download(blob: Blob, filename: string) {
   if (onLocalDevServer()) {
     const response = await fetch(
@@ -66,6 +79,34 @@ export async function download(blob: Blob, filename: string) {
     const { path } = (await response.json()) as { path: string }
     toast.success(`Saved to Downloads: ${path.split("/").pop()}`)
     return
+  }
+
+  // On a phone a download lands in Files. A picture handed to the share
+  // sheet can go to Photos instead ("Save Image"): no web page may write to
+  // Photos by itself, so that one tap is as close as it gets.
+  if (blob.type.startsWith("image/") && phoneShare(blob, filename)) {
+    const file = new File([blob], filename, { type: blob.type })
+    try {
+      await navigator.share({ files: [file] })
+      return
+    } catch (error) {
+      // Closed the sheet: nothing more to do.
+      if (error instanceof DOMException && error.name === "AbortError") return
+      // Too long after the tap for Safari to open the sheet: offer a button,
+      // whose own tap opens it.
+      if (error instanceof DOMException && error.name === "NotAllowedError") {
+        toast("Your picture is ready", {
+          duration: 15000,
+          action: {
+            label: "Save to Photos",
+            onClick: () =>
+              void navigator.share({ files: [file] }).catch(() => {}),
+          },
+        })
+        return
+      }
+      // Anything else: fall back to a normal download.
+    }
   }
 
   const url = await new Promise<string>((resolve, reject) => {
