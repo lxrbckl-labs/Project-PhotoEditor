@@ -36,9 +36,16 @@ import {
   unshareFolder,
   renameFolder,
   thumbUrl,
+  updatePhoto,
   type Folder,
   type Photo,
 } from "@/lib/library"
+import {
+  photoDragHandlers,
+  usePhotoDrag,
+  type DropTarget,
+} from "@/lib/photo-drag"
+import { createPortal } from "react-dom"
 
 type LibraryProps = {
   /** The folders, or null while they load. */
@@ -88,6 +95,24 @@ export function Library({
   const loose = photos?.filter((photo) => photo.folderId === null) ?? null
   const [dropping, setDropping] = React.useState(false)
   const imagesInput = React.useRef<HTMLInputElement>(null)
+  const drag = usePhotoDrag()
+
+  /** File a photo dragged onto a folder, or onto Images (out of folders). */
+  const fileTo = async (photo: Photo, target: Exclude<DropTarget, null>) => {
+    const folderId = target === "images" ? null : target
+    if (photo.folderId === folderId) return
+    const where =
+      folderId === null
+        ? "Images"
+        : (folders?.find((each) => each.id === folderId)?.name ?? "the folder")
+    try {
+      await updatePhoto(photo.id, { folderId })
+      toast.success(`Moved to ${where}`)
+      onChanged()
+    } catch (error) {
+      fail(error)
+    }
+  }
 
   /** Add pictures edited here straight into Images. */
   const addToImages = async (files: File[]) => {
@@ -148,9 +173,11 @@ export function Library({
         {available && (
           <section
             data-testid="images-panel"
+            // A photo held over Images comes out of its folder.
+            data-photo-drop="images"
             className={cn(
               "flex flex-col rounded-2xl border bg-background/50 p-4 backdrop-blur-[10px] backdrop-grayscale transition-colors sm:p-5",
-              dropping && "border-ring bg-input/30"
+              (dropping || drag?.over === "images") && "border-ring bg-input/30"
             )}
             // Dropped here, pictures go into Images, not the editor.
             {...dropHandlers((files) => void addToImages(files), setDropping)}
@@ -185,7 +212,11 @@ export function Library({
             <AnimateSize>
               {loose && loose.length > 0 && (
                 <div className={cn("pt-3", ENTER)}>
-                  <ImagesRow photos={loose} onSelect={show} />
+                  <ImagesRow
+                    photos={loose}
+                    onSelect={show}
+                    onFile={(photo, target) => void fileTo(photo, target)}
+                  />
                 </div>
               )}
               <input
@@ -217,6 +248,7 @@ export function Library({
                   onDelete={() => remove(open)}
                   onChanged={onChanged}
                   onSelect={show}
+                  onFile={(photo, target) => void fileTo(photo, target)}
                   onPrompt={onPrompt}
                 />
               </div>
@@ -271,6 +303,22 @@ export function Library({
         </div>
         {children}
       </div>
+      {/* The photo being dragged, under the pointer. */}
+      {drag &&
+        createPortal(
+          <img
+            src={drag.thumb}
+            alt=""
+            className={cn(
+              "pointer-events-none fixed z-50 size-20 -translate-x-1/2 -translate-y-1/2 rounded-xl object-cover shadow-2xl ring-2 transition-[rotate,scale] duration-150",
+              drag.over === null
+                ? "rotate-3 ring-white/40"
+                : "scale-90 rotate-0 ring-ring"
+            )}
+            style={{ left: drag.x, top: drag.y }}
+          />,
+          document.body
+        )}
       <PhotoDialog
         photo={shown}
         from={shownFrom}
@@ -290,6 +338,7 @@ function FolderView({
   onDelete,
   onChanged,
   onSelect,
+  onFile,
   onPrompt,
 }: {
   folder: Folder
@@ -300,9 +349,12 @@ function FolderView({
   onChanged: () => void
   /** Show one of its photos large. */
   onSelect: (photo: Photo, from: Origin) => void
+  /** Hold and drag a photo onto Images to take it out of this folder. */
+  onFile: (photo: Photo, target: Exclude<DropTarget, null>) => void
   onPrompt: (prompt: Prompt) => void
 }) {
   const [sharing, setSharing] = React.useState(false)
+  const held = usePhotoDrag()?.photoId ?? null
 
   /** Leave an album someone shared with you. */
   const leave = () =>
@@ -507,13 +559,20 @@ function FolderView({
               <button
                 key={photo.id}
                 type="button"
+                {...photoDragHandlers(
+                  { id: photo.id, thumb: thumbUrl(photo.id) },
+                  (target) => onFile(photo, target)
+                )}
                 onClick={(event) =>
                   onSelect(
                     photo,
                     originOf(event.currentTarget.firstElementChild!)
                   )
                 }
-                className="group block size-32 outline-none"
+                className={cn(
+                  "group block size-32 touch-pan-y outline-none select-none [-webkit-touch-callout:none]",
+                  held === photo.id && "opacity-40"
+                )}
                 title={photo.name}
                 aria-label={photo.name}
               >

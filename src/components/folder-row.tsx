@@ -9,6 +9,7 @@ import {
   type FolderColor,
 } from "@/lib/library"
 import { PersonAvatar } from "@/components/share-dialog"
+import { usePhotoDrag } from "@/lib/photo-drag"
 import { chipClass, cn } from "@/lib/utils"
 
 type FolderRowProps = {
@@ -337,12 +338,15 @@ function FolderTile({
   pressHandlers: React.HTMLAttributes<HTMLElement>
   onOpen: () => void
 }) {
+  // A photo held over this folder: it opens to take it.
+  const target = usePhotoDrag()?.over === folder.id
   return (
     <div
       className={cn(
         "relative w-32",
         // Only the held folder stays open while dragging.
-        dragging ? (held ? "group/tile is-open" : "") : "group/tile"
+        dragging ? (held ? "group/tile is-open" : "") : "group/tile",
+        target && "group/tile is-open"
       )}
     >
       <button
@@ -352,7 +356,8 @@ function FolderTile({
         className={cn(
           "flex w-full touch-pan-x flex-col items-center gap-2 rounded-xl px-2 pt-2 pb-1.5 outline-none select-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring",
           held &&
-            "scale-105 cursor-grabbing bg-muted/60 shadow-xl ring-1 ring-border transition-transform"
+            "scale-105 cursor-grabbing bg-muted/60 shadow-xl ring-1 ring-border transition-transform",
+          target && "bg-input/40 ring-2 ring-ring"
         )}
         title={`${folder.name}${folder.mine ? "" : ` · shared by ${folder.owner.displayName}`} — click to open, hold to move`}
       >

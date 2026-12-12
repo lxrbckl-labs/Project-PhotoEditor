@@ -1,6 +1,12 @@
 import * as React from "react"
 
 import { thumbUrl, type Photo } from "@/lib/library"
+import {
+  photoDragHandlers,
+  usePhotoDrag,
+  type DropTarget,
+} from "@/lib/photo-drag"
+import { cn } from "@/lib/utils"
 import { originOf, type Origin } from "@/components/photo-dialog"
 
 /**
@@ -10,12 +16,16 @@ import { originOf, type Origin } from "@/components/photo-dialog"
 export function ImagesRow({
   photos,
   onSelect,
+  onFile,
 }: {
   photos: Photo[]
   /** Open a photo; `from` is where its thumbnail is, to open out of it. */
   onSelect: (photo: Photo, from: Origin) => void
+  /** Hold and drag a photo onto a folder (or Images) to file it there. */
+  onFile: (photo: Photo, target: Exclude<DropTarget, null>) => void
 }) {
   const rowRef = React.useRef<HTMLDivElement>(null)
+  const held = usePhotoDrag()?.photoId ?? null
 
   React.useEffect(() => {
     const row = rowRef.current
@@ -43,9 +53,16 @@ export function ImagesRow({
         <button
           key={photo.id}
           type="button"
+          {...photoDragHandlers(
+            { id: photo.id, thumb: thumbUrl(photo.id) },
+            (target) => onFile(photo, target)
+          )}
           onClick={(event) => onSelect(photo, originOf(event.currentTarget))}
           title={photo.name}
-          className="group/image relative size-32 shrink-0 overflow-hidden rounded-xl border border-input outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className={cn(
+            "group/image relative size-32 shrink-0 touch-pan-x overflow-hidden rounded-xl border border-input outline-none select-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring",
+            held === photo.id && "opacity-40"
+          )}
         >
           <img
             src={thumbUrl(photo.id)}
