@@ -149,11 +149,9 @@ export function Library({
 
   const remove = (folder: Folder) =>
     onPrompt({
-      title: `Delete “${folder.name}”?`,
+      title: "Delete this folder?",
       description:
-        folder.count === 0
-          ? "The folder is empty."
-          : `Its ${folder.count} ${folder.count === 1 ? "photo goes" : "photos go"} back to Images; no photo is deleted.`,
+        folder.count === 0 ? undefined : "Its photos go back to Images.",
       confirm: "Delete",
       danger: true,
       onConfirm: async () => {
@@ -359,8 +357,8 @@ function FolderView({
   /** Leave an album someone shared with you. */
   const leave = () =>
     onPrompt({
-      title: `Leave “${folder.name}”?`,
-      description: `It is ${folder.owner.displayName}'s album. Photos you put in it go back to your Images.`,
+      title: "Leave this album?",
+      description: "Your photos in it go back to Images.",
       confirm: "Leave",
       danger: true,
       onConfirm: async () => {

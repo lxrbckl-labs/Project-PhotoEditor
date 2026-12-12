@@ -236,9 +236,8 @@ export function PhotoDialog({
   const remove = () =>
     photo &&
     onPrompt({
-      title: `Delete “${photo.name}”?`,
-      description:
-        "This cannot be undone. Once it is gone, the picture can be edited and saved again.",
+      title: "Delete this picture?",
+      description: "This can't be undone.",
       confirm: "Delete",
       danger: true,
       onConfirm: async () => {

@@ -500,6 +500,15 @@ export function App({ user, onUser, onSignOut }: AppProps) {
         onUser={onUser}
         onSignOut={onSignOut}
         onLibraryChanged={() => void refreshFolders()}
+        stats={
+          folders && photos
+            ? {
+                folders: folders.filter((folder) => folder.mine).length,
+                pictures: photos.filter((photo) => photo.ownerId === user.id)
+                  .length,
+              }
+            : null
+        }
       />
 
       {selected ? (

@@ -1,8 +1,8 @@
 import * as React from "react"
 import {
-  ArchiveRestoreIcon,
   CameraIcon,
-  FileArchiveIcon,
+  FolderInputIcon,
+  FolderOutputIcon,
   LogOutIcon,
   Trash2Icon,
   UploadIcon,
@@ -83,6 +83,7 @@ export function SettingsDialog({
   onUser,
   onSignOut,
   onLibraryChanged,
+  stats,
 }: {
   user: User
   open: boolean
@@ -92,6 +93,8 @@ export function SettingsDialog({
   onSignOut: () => void
   /** Folders or pictures were imported: load them again. */
   onLibraryChanged: () => void
+  /** What you keep here, for the profile card. */
+  stats: { folders: number; pictures: number } | null
 }) {
   const fileRef = React.useRef<HTMLInputElement>(null)
   const zipRef = React.useRef<HTMLInputElement>(null)
@@ -171,56 +174,110 @@ export function SettingsDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {/* Profile: photo and name. */}
-        <section className="flex items-center gap-4 border-b p-5">
-          {/* Tap the photo: upload a new one, or remove this one. */}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                disabled={busyPhoto}
-                className="group relative rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                aria-label="Profile photo options"
-                title="Change profile photo"
-              >
-                <Avatar user={user} className="size-16 text-xl" />
-                <span className="absolute inset-0 flex items-center justify-center rounded-full bg-black/50 opacity-0 transition-opacity group-hover:opacity-100 group-data-[state=open]:opacity-100">
-                  <CameraIcon className="size-5" />
-                </span>
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="min-w-48">
-              <DropdownMenuItem onSelect={() => fileRef.current?.click()}>
-                <UploadIcon />
-                Upload new photo
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                variant="destructive"
-                disabled={user.avatar === null}
-                onSelect={() => void removePhoto()}
-              >
-                <Trash2Icon />
-                Remove photo
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <div className="min-w-0 flex-1">
-            <div className="-ml-1.5 min-w-0">
-              <InlineName
-                value={user.displayName}
-                label="Display name"
-                onSave={rename}
-                className="max-w-full text-base font-medium"
-              />
+        {/* Profile: a card with your photo over a blurred wash of it. */}
+        <section className="border-b p-5">
+          <div className="overflow-hidden rounded-2xl border border-input bg-input/20">
+            <div className="relative h-20 overflow-hidden">
+              {avatarUrl(user) ? (
+                <img
+                  src={avatarUrl(user)!}
+                  alt=""
+                  draggable={false}
+                  className="absolute inset-0 size-full scale-125 object-cover opacity-70 blur-2xl saturate-150"
+                />
+              ) : (
+                <div className="absolute inset-0 bg-gradient-to-br from-[#4a3a9c] via-[#5f83bd] to-[#6e8c3c] opacity-70" />
+              )}
+              <div className="absolute inset-0 bg-gradient-to-b from-transparent to-popover/60" />
             </div>
-            <p className="truncate text-sm text-muted-foreground">
-              @{user.username}
-            </p>
+            <div className="flex items-end gap-4 px-4 pb-4">
+              <div className="-mt-10 shrink-0">
+                {/* Tap the photo: upload a new one, or remove this one. */}
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      disabled={busyPhoto}
+                      className="group relative rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      aria-label="Profile photo options"
+                      title="Change profile photo"
+                    >
+                      <Avatar
+                        user={user}
+                        className="size-20 text-2xl ring-4 ring-popover"
+                      />
+                      <span className="absolute inset-0 flex items-center justify-center rounded-full bg-black/50 opacity-0 transition-opacity group-hover:opacity-100 group-data-[state=open]:opacity-100">
+                        <CameraIcon className="size-5" />
+                      </span>
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="min-w-48">
+                    <DropdownMenuItem onSelect={() => fileRef.current?.click()}>
+                      <UploadIcon />
+                      Upload new photo
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      variant="destructive"
+                      disabled={user.avatar === null}
+                      onSelect={() => void removePhoto()}
+                    >
+                      <Trash2Icon />
+                      Remove photo
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+              <div className="min-w-0 flex-1 pb-0.5">
+                <div className="-ml-1.5 min-w-0">
+                  <InlineName
+                    value={user.displayName}
+                    label="Display name"
+                    onSave={rename}
+                    className="max-w-full text-base font-semibold"
+                  />
+                </div>
+                <p className="truncate text-sm text-muted-foreground">
+                  @{user.username}
+                </p>
+              </div>
+              <Button
+                variant="outline"
+                className="h-10.5 shrink-0 rounded-xl"
+                onClick={onSignOut}
+              >
+                Sign out
+                <LogOutIcon />
+              </Button>
+            </div>
+            {stats && (
+              <div className="grid grid-cols-2 border-t border-input">
+                {(
+                  [
+                    [
+                      stats.pictures,
+                      stats.pictures === 1 ? "picture" : "pictures",
+                    ],
+                    [stats.folders, stats.folders === 1 ? "folder" : "folders"],
+                  ] as const
+                ).map(([count, label], index) => (
+                  <div
+                    key={label}
+                    className={cn(
+                      "flex items-baseline justify-center gap-1.5 py-3",
+                      index > 0 && "border-l border-input"
+                    )}
+                  >
+                    <span className="text-base font-semibold tabular-nums">
+                      {count}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {label}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
-          <Button variant="outline" size="sm" onClick={onSignOut}>
-            Sign out
-            <LogOutIcon />
-          </Button>
           <input
             ref={fileRef}
             type="file"
@@ -276,19 +333,19 @@ export function SettingsDialog({
               variant="outline"
               className="h-10.5 rounded-xl"
               disabled={moving !== null}
-              onClick={() => void exportAll()}
+              onClick={() => zipRef.current?.click()}
             >
-              <FileArchiveIcon />
-              {moving === "export" ? "Exporting…" : "Export"}
+              <FolderInputIcon />
+              {moving === "import" ? "Importing…" : "Import"}
             </Button>
             <Button
               variant="outline"
               className="h-10.5 rounded-xl"
               disabled={moving !== null}
-              onClick={() => zipRef.current?.click()}
+              onClick={() => void exportAll()}
             >
-              <ArchiveRestoreIcon />
-              {moving === "import" ? "Importing…" : "Import"}
+              <FolderOutputIcon />
+              {moving === "export" ? "Exporting…" : "Export"}
             </Button>
           </div>
           <input

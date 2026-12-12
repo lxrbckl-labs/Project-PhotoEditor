@@ -5,7 +5,6 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
@@ -59,12 +58,17 @@ export function PromptDialog({
 
   return (
     <Dialog open={prompt !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-sm">
+      {/* Kept small and plain: a short question, two equal buttons. */}
+      <DialogContent className="gap-0 p-5 sm:max-w-xs" showCloseButton={false}>
         <form onSubmit={submit} className="grid gap-4">
-          <DialogHeader>
-            <DialogTitle>{prompt?.title}</DialogTitle>
-            {prompt?.description && (
+          <DialogHeader className="gap-1 text-center">
+            <DialogTitle className="text-base">{prompt?.title}</DialogTitle>
+            {prompt?.description ? (
               <DialogDescription>{prompt.description}</DialogDescription>
+            ) : (
+              <DialogDescription className="sr-only">
+                {prompt?.title}
+              </DialogDescription>
             )}
           </DialogHeader>
           {asksName && (
@@ -77,18 +81,24 @@ export function PromptDialog({
               onFocus={(event) => event.target.select()}
             />
           )}
-          <DialogFooter>
-            <Button type="button" variant="ghost" onClick={onClose}>
+          <div className="grid grid-cols-2 gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="h-10.5 rounded-xl"
+              onClick={onClose}
+            >
               Cancel
             </Button>
             <Button
               type="submit"
               variant={prompt?.danger ? "destructive" : "default"}
+              className="h-10.5 rounded-xl"
               disabled={busy || (asksName && !value.trim())}
             >
               {prompt?.confirm}
             </Button>
-          </DialogFooter>
+          </div>
         </form>
       </DialogContent>
     </Dialog>
