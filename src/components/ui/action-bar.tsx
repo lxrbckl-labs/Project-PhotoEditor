@@ -62,7 +62,7 @@ export function ActionText({
   return (
     <span
       className={cn(
-        "shrink-0 px-1.5 text-[13px] leading-none whitespace-nowrap text-muted-foreground tabular-nums",
+        "shrink-0 px-2 text-[13px] leading-none whitespace-nowrap text-muted-foreground tabular-nums",
         className
       )}
       {...rest}
@@ -79,9 +79,11 @@ export function ActionText({
 export const barSliderClass =
   "[&_[data-slot=slider-track]]:h-1 [&_[data-slot=slider-track]]:bg-input [&_[data-slot=slider-range]]:bg-foreground/80 [&_[data-slot=slider-thumb]]:size-3.5 [&_[data-slot=slider-thumb]]:border-0 [&_[data-slot=slider-thumb]]:bg-foreground [&_[data-slot=slider-thumb]]:shadow-[0_0_0_3px_rgba(0,0,0,0.35)] [&_[data-slot=slider-thumb]]:hover:ring-2"
 
-/** A thin line between groups of actions. */
+/** A thin line between groups of actions, running the bar's full height. */
 export function ActionDivider() {
-  return <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-input" />
+  return (
+    <span aria-hidden className="-my-1 w-px shrink-0 self-stretch bg-input" />
+  )
 }
 
 /** Pushes what follows to the bar's far end. */

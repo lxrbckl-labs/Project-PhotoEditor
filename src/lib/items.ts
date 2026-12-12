@@ -8,12 +8,15 @@ import { uniqueNames, zip } from "./zip"
 import type { Format } from "./format"
 
 /** The crop shapes on offer. A null ratio is a free crop. */
-export const RATIOS: { key: string; label: string; ratio: number | null }[] = [
-  { key: "free", label: "Free", ratio: null },
+/** The crop shapes. Every picture has one: there is no free crop. */
+export const RATIOS: { key: string; label: string; ratio: number }[] = [
   { key: "1:1", label: "1:1", ratio: 1 },
   { key: "4:5", label: "4:5", ratio: 4 / 5 },
   { key: "16:9", label: "16:9", ratio: 16 / 9 },
 ]
+
+/** The shape a photo starts with: 4:5, the tallest a feed shows. */
+export const DEFAULT_RATIO = RATIOS[1]
 
 /**
  * One photo in the batch with everything chosen for it. The full size pixels
@@ -70,8 +73,8 @@ export async function createItem(file: File): Promise<Item> {
       size,
       look: randomLook(),
       enabled: true,
-      ratioKey: "free",
-      crop: fitRatio(size, null),
+      ratioKey: DEFAULT_RATIO.key,
+      crop: fitRatio(size, DEFAULT_RATIO.ratio),
       sourceHash: (await hashFile(file)) ?? undefined,
     }
   } finally {
@@ -85,8 +88,16 @@ export async function restoreItem(
 ): Promise<Item> {
   const bitmap = await loadImage(stored.file)
   try {
+    // A photo kept from before free crops went away gets the default shape.
+    const shaped = RATIOS.some((entry) => entry.key === stored.ratioKey)
     return {
       ...stored,
+      ...(shaped
+        ? {}
+        : {
+            ratioKey: DEFAULT_RATIO.key,
+            crop: fitRatio(stored.size, DEFAULT_RATIO.ratio),
+          }),
       id: nextId++,
       thumb: await thumbnail(bitmap),
       sourceHash:

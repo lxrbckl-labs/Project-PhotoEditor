@@ -32,7 +32,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Slider } from "@/components/ui/slider"
 import { fitRatio, toPixels, type Size } from "@/lib/crop"
-import { formatFor, MAX_QUALITY, MIN_QUALITY } from "@/lib/format"
+import { formatBytes, formatFor, MAX_QUALITY, MIN_QUALITY } from "@/lib/format"
 import { download } from "@/lib/image"
 import { exportName, RATIOS, type Item } from "@/lib/items"
 import { FOLDER_COLORS, type Folder } from "@/lib/library"
@@ -110,7 +110,47 @@ export function Editor({
     RATIOS.find((entry) => entry.key === item.ratioKey)?.ratio ?? null
   const pixels = React.useMemo(() => toPixels(crop, image), [crop, image])
   const format = formatFor(quality)
+  /** Size of the last background encode, with what it was encoded from. */
+  const [encoded, setEncoded] = React.useState<{
+    look: typeof look
+    enabled: boolean
+    pixels: typeof pixels
+    quality: number
+    size: number
+  } | null>(null)
+  const estimate =
+    encoded &&
+    encoded.look === look &&
+    encoded.enabled === enabled &&
+    encoded.pixels === pixels &&
+    encoded.quality === quality
+      ? encoded.size
+      : null
   const many = count > 1
+
+  // Where the lit tab sits: measured from the chosen shape's button.
+  const tabRefs = React.useRef<Record<string, HTMLButtonElement | null>>({})
+  const [tabStyle, setTabStyle] = React.useState<React.CSSProperties>({
+    width: 0,
+  })
+  const placed = React.useRef(false)
+  React.useLayoutEffect(() => {
+    const tab = tabRefs.current[item.ratioKey]
+    if (!tab) return
+    const place = () => {
+      setTabStyle({
+        width: tab.offsetWidth,
+        transform: `translateX(${tab.offsetLeft}px)`,
+        // Appear in place at first; slide only between shapes after that.
+        transition: placed.current ? undefined : "none",
+      })
+      placed.current = true
+    }
+    place()
+    const observer = new ResizeObserver(place)
+    observer.observe(tab)
+    return () => observer.disconnect()
+  }, [item.ratioKey])
 
   // Keep the displayed photo as large as the stage allows.
   React.useLayoutEffect(() => {
@@ -166,6 +206,35 @@ export function Editor({
     if (canvas.height !== h) canvas.height = h
     renderer.render(look, enabled)
   }, [bitmap, image, box, look, enabled])
+
+  // Encode the picture in the background to show how big the download will
+  // be. Waits for the sliders and crop to settle first.
+  React.useEffect(() => {
+    if (!bitmap) return
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      const renderer = rendererRef.current
+      if (!renderer || cancelled) return
+      try {
+        const blob = await renderer.exportImage(
+          look,
+          enabled,
+          pixels,
+          formatFor(quality)
+        )
+        renderer.render(look, enabled)
+        if (!cancelled) {
+          setEncoded({ look, enabled, pixels, quality, size: blob.size })
+        }
+      } catch {
+        // Only an estimate. Saving reports its own errors.
+      }
+    }, 500)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [bitmap, look, enabled, pixels, quality])
 
   const chooseRatio = (key: string) => {
     if (!key) return
@@ -237,23 +306,49 @@ export function Editor({
           wordsAt="late"
           className="mx-auto max-w-6xl"
         >
-          <div
-            role="radiogroup"
-            aria-label="Crop shape"
-            className="flex shrink-0 items-center gap-0.5"
-          >
-            {RATIOS.map((entry) => (
-              <ActionButton
-                key={entry.key}
-                role="radio"
-                aria-checked={item.ratioKey === entry.key}
-                pressed={item.ratioKey === entry.key}
-                icon={null}
-                label={entry.label}
-                wordOnly
-                onClick={() => chooseRatio(entry.key)}
+          {/* The crop shapes as one set of tabs, a lit tab sliding to the
+              chosen one, with the size the crop comes out at as the set's
+              last cell. */}
+          <div className="flex h-8 shrink-0 items-center overflow-hidden rounded-lg bg-input/40">
+            <div
+              role="radiogroup"
+              aria-label="Crop shape"
+              className="relative flex h-full items-center"
+            >
+              <span
+                aria-hidden
+                className="absolute inset-y-0 left-0 rounded-md bg-foreground/15 shadow-sm ring-1 ring-foreground/10 transition-[transform,width] duration-300 ease-out motion-reduce:transition-none"
+                style={tabStyle}
               />
-            ))}
+              {RATIOS.map((entry) => (
+                <button
+                  key={entry.key}
+                  ref={(node) => {
+                    tabRefs.current[entry.key] = node
+                  }}
+                  type="button"
+                  role="radio"
+                  aria-checked={item.ratioKey === entry.key}
+                  onClick={() => chooseRatio(entry.key)}
+                  className={cn(
+                    "relative z-10 flex h-full min-w-9 items-center justify-center rounded-md px-2 text-[13px] leading-none font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    item.ratioKey === entry.key
+                      ? "text-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  {entry.label}
+                </button>
+              ))}
+            </div>
+            <span aria-hidden className="w-px self-stretch bg-input" />
+            <ActionText
+              className="min-w-24 text-center"
+              data-testid="crop-size"
+              title="The size the picture is saved at"
+            >
+              {pixels.w} × {pixels.h}
+            </ActionText>
           </div>
           <ActionDivider />
           <ActionButton
@@ -285,7 +380,7 @@ export function Editor({
             />
           )}
           <ActionDivider />
-          <div className="flex shrink-0 items-center gap-2 pl-1">
+          <div className="flex shrink-0 items-center gap-1">
             <ActionText>Quality</ActionText>
             <Slider
               id="quality"
@@ -297,7 +392,7 @@ export function Editor({
               onValueChange={([value]) => onQuality(value)}
               aria-label="Quality"
             />
-            <ActionText className="w-10 text-right" data-testid="quality">
+            <ActionText className="w-14 text-right" data-testid="quality">
               {quality}%
             </ActionText>
           </div>
@@ -378,7 +473,7 @@ export function Editor({
                         onSelect={() => onStore("new", all)}
                       >
                         <FolderPlusIcon />
-                        New folder…
+                        New Folder
                       </DropdownMenuItem>
                     </React.Fragment>
                   ))}
@@ -388,23 +483,21 @@ export function Editor({
           )}
           <ActionButton
             primary
-            className="ml-1"
             icon={<DownloadIcon />}
             label={exporting ? "Downloading…" : "Download"}
             title={`Download as ${format.label}, ${pixels.w} × ${pixels.h}`}
             disabled={exporting || !bitmap}
             onClick={save}
           >
-            {/* What will be downloaded: its size in pixels and its format. */}
-            <span
-              className="hidden border-l border-primary-foreground/25 pl-2 text-xs font-normal tabular-nums opacity-70 @md:block"
-              data-testid="photo-details"
-            >
-              <span data-testid="crop-size">
-                {pixels.w} × {pixels.h}
-              </span>{" "}
-              · {format.label}
-            </span>
+            {/* About how big the download will be, once it is known. */}
+            {estimate !== null && (
+              <span
+                className="hidden items-center self-stretch border-l border-primary-foreground/25 pl-2 text-xs font-normal tabular-nums opacity-70 @md:flex"
+                data-testid="photo-details"
+              >
+                {formatBytes(estimate)}
+              </span>
+            )}
           </ActionButton>
           {many && (
             <ActionButton
