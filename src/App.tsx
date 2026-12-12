@@ -281,6 +281,37 @@ export function App({ user, onUser, onSignOut }: AppProps) {
     }
   }
 
+  /**
+   * Leave the editor for the home screen, closing the open photos. A toast
+   * offers them back for a few seconds; after that their previews are freed.
+   */
+  const back = () => {
+    const closed = items
+    const closedId = selectedId
+    let undone = false
+    setItems([])
+    setSelectedId(null)
+    toast(
+      closed.length === 1
+        ? "Closed the photo"
+        : `Closed ${closed.length} photos`,
+      {
+        action: {
+          label: "Undo",
+          onClick: () => {
+            undone = true
+            setItems((list) => [...closed, ...list])
+            setSelectedId(closedId)
+          },
+        },
+        onAutoClose: () => {
+          if (!undone)
+            for (const item of closed) URL.revokeObjectURL(item.thumb)
+        },
+      }
+    )
+  }
+
   const saveAll = async () => {
     if (savingAll !== null) return
     setSavingAll(0)
@@ -488,6 +519,7 @@ export function App({ user, onUser, onSignOut }: AppProps) {
             storing={storing}
             saved={isSaved(photos, selected.sourceHash)}
             onStore={store}
+            onBack={back}
           />
           <Filmstrip
             items={items}

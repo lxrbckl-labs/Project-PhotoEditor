@@ -1,5 +1,6 @@
 import * as React from "react"
 import {
+  ArrowLeftIcon,
   DownloadIcon,
   FolderDownIcon,
   CheckIcon,
@@ -71,6 +72,8 @@ type EditorProps = {
    * the Images queue (null), or into a new folder ("new").
    */
   onStore: (target: Folder | null | "new", all: boolean) => void
+  /** Leave the editor for the home screen. */
+  onBack: () => void
 }
 
 /** Largest size at which the photo fits the space, keeping its shape. */
@@ -97,6 +100,7 @@ export function Editor({
   storing,
   saved,
   onStore,
+  onBack,
 }: EditorProps) {
   const image = item.size
   const stageRef = React.useRef<HTMLDivElement>(null)
@@ -306,6 +310,14 @@ export function Editor({
           wordsAt="late"
           className="mx-auto max-w-6xl"
         >
+          <ActionButton
+            iconOnly
+            icon={<ArrowLeftIcon />}
+            label="Back"
+            title="Back to your folders"
+            onClick={onBack}
+          />
+          <ActionDivider />
           {/* The crop shapes as one set of tabs, a lit tab sliding to the
               chosen one, with the size the crop comes out at as the set's
               last cell. */}
