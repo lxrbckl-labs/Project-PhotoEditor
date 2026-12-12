@@ -32,7 +32,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Slider } from "@/components/ui/slider"
 import { fitRatio, toPixels, type Size } from "@/lib/crop"
-import { formatBytes, formatFor, MAX_QUALITY, MIN_QUALITY } from "@/lib/format"
+import { formatFor, MAX_QUALITY, MIN_QUALITY } from "@/lib/format"
 import { download } from "@/lib/image"
 import { exportName, RATIOS, type Item } from "@/lib/items"
 import { FOLDER_COLORS, type Folder } from "@/lib/library"
@@ -73,9 +73,6 @@ type EditorProps = {
   onStore: (target: Folder | null | "new", all: boolean) => void
 }
 
-/** Height kept free under the photo for its details chip, in pixels. */
-const DETAILS_ROOM = 28
-
 /** Largest size at which the photo fits the space, keeping its shape. */
 function contain(image: Size, space: Size): Size {
   const scale = Math.min(space.w / image.w, space.h / image.h)
@@ -113,22 +110,6 @@ export function Editor({
     RATIOS.find((entry) => entry.key === item.ratioKey)?.ratio ?? null
   const pixels = React.useMemo(() => toPixels(crop, image), [crop, image])
   const format = formatFor(quality)
-  /** Size of the last background encode, with what it was encoded from. */
-  const [encoded, setEncoded] = React.useState<{
-    look: typeof look
-    enabled: boolean
-    pixels: typeof pixels
-    quality: number
-    size: number
-  } | null>(null)
-  const estimate =
-    encoded &&
-    encoded.look === look &&
-    encoded.enabled === enabled &&
-    encoded.pixels === pixels &&
-    encoded.quality === quality
-      ? encoded.size
-      : null
   const many = count > 1
 
   // Keep the displayed photo as large as the stage allows.
@@ -146,9 +127,7 @@ export function Editor({
           h:
             stage.clientHeight -
             parseFloat(style.paddingTop) -
-            parseFloat(style.paddingBottom) -
-            // Room under the photo for its details chip.
-            DETAILS_ROOM,
+            parseFloat(style.paddingBottom),
         })
       )
     }
@@ -187,35 +166,6 @@ export function Editor({
     if (canvas.height !== h) canvas.height = h
     renderer.render(look, enabled)
   }, [bitmap, image, box, look, enabled])
-
-  // Encode the current crop in the background to show how big the file will
-  // be. Waits for the slider and crop to settle first.
-  React.useEffect(() => {
-    if (!bitmap) return
-    let cancelled = false
-    const timer = setTimeout(async () => {
-      const renderer = rendererRef.current
-      if (!renderer || cancelled) return
-      try {
-        const blob = await renderer.exportImage(
-          look,
-          enabled,
-          pixels,
-          formatFor(quality)
-        )
-        renderer.render(look, enabled)
-        if (!cancelled) {
-          setEncoded({ look, enabled, pixels, quality, size: blob.size })
-        }
-      } catch {
-        // Only an estimate. Saving reports its own errors.
-      }
-    }, 500)
-    return () => {
-      cancelled = true
-      clearTimeout(timer)
-    }
-  }, [bitmap, look, enabled, pixels, quality])
 
   const chooseRatio = (key: string) => {
     if (!key) return
@@ -275,27 +225,6 @@ export function Editor({
               className="absolute inset-0 size-full opacity-60 blur-sm"
             />
           )}
-          {/* About the picture that will be saved: just under its bottom
-              right corner, clear of the crop handle there. */}
-          <div
-            className="pointer-events-none absolute top-full right-0 mt-2 flex items-center gap-1.5 rounded-md border border-input bg-input/30 px-2 py-1 text-[11px] leading-none whitespace-nowrap text-muted-foreground tabular-nums backdrop-blur-[10px] backdrop-grayscale"
-            data-testid="photo-details"
-          >
-            <span data-testid="crop-size">
-              {pixels.w} × {pixels.h}
-            </span>
-            <span aria-hidden>·</span>
-            <span>
-              {format.label}
-              {format.label === "PNG" ? " lossless" : ""}
-            </span>
-            {estimate !== null && (
-              <>
-                <span aria-hidden>·</span>
-                <span>≈{formatBytes(estimate)}</span>
-              </>
-            )}
-          </div>
         </div>
       </div>
 
@@ -360,7 +289,7 @@ export function Editor({
             <ActionText>Quality</ActionText>
             <Slider
               id="quality"
-              className={cn("w-24", barSliderClass)}
+              className={cn("w-28", barSliderClass)}
               min={MIN_QUALITY}
               max={MAX_QUALITY}
               step={1}
@@ -368,7 +297,7 @@ export function Editor({
               onValueChange={([value]) => onQuality(value)}
               aria-label="Quality"
             />
-            <ActionText className="w-9 text-right" data-testid="quality">
+            <ActionText className="w-10 text-right" data-testid="quality">
               {quality}%
             </ActionText>
           </div>
@@ -462,10 +391,21 @@ export function Editor({
             className="ml-1"
             icon={<DownloadIcon />}
             label={exporting ? "Downloading…" : "Download"}
-            title={`Download as ${format.label}`}
+            title={`Download as ${format.label}, ${pixels.w} × ${pixels.h}`}
             disabled={exporting || !bitmap}
             onClick={save}
-          />
+          >
+            {/* What will be downloaded: its size in pixels and its format. */}
+            <span
+              className="hidden border-l border-primary-foreground/25 pl-2 text-xs font-normal tabular-nums opacity-70 @md:block"
+              data-testid="photo-details"
+            >
+              <span data-testid="crop-size">
+                {pixels.w} × {pixels.h}
+              </span>{" "}
+              · {format.label}
+            </span>
+          </ActionButton>
           {many && (
             <ActionButton
               icon={<FolderDownIcon />}

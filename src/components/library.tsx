@@ -161,7 +161,7 @@ export function Library({
                 <Button
                   variant="outline"
                   size="icon"
-                  className="size-8"
+                  className="size-10.5 rounded-xl"
                   onClick={() => imagesInput.current?.click()}
                   aria-label="Add images"
                   title="Add images edited here"
@@ -220,7 +220,7 @@ export function Library({
                       <Button
                         variant="outline"
                         size="icon"
-                        className="ml-auto size-8"
+                        className="ml-auto size-10.5 rounded-xl"
                         onClick={newFolder}
                         aria-label="New folder"
                         title="New folder"
