@@ -43,7 +43,7 @@ export function ImagesRow({
           type="button"
           onClick={() => onSelect(photo)}
           title={photo.name}
-          className="group/image relative size-24 shrink-0 overflow-hidden rounded-lg border border-input outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="group/image relative size-24 shrink-0 overflow-hidden border border-input outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <img
             src={thumbUrl(photo.id)}

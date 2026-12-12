@@ -450,7 +450,7 @@ export function FolderIcon({
         <div
           key={id ?? "blank"}
           className={cn(
-            "absolute inset-x-2.5 top-3 bottom-3 overflow-hidden rounded-[3px] bg-neutral-100 shadow-md transition-transform motion-reduce:transition-none",
+            "absolute inset-x-2.5 top-3 bottom-3 overflow-hidden bg-neutral-100 shadow-md transition-transform motion-reduce:transition-none",
             id !== null && "border-2 border-white",
             EASE,
             "[transform:translate(0,var(--rest-y))_rotate(var(--rest-r))]",

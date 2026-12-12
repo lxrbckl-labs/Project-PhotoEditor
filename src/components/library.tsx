@@ -485,7 +485,7 @@ function FolderView({
                 key={photo.id}
                 type="button"
                 onClick={() => onSelect(photo)}
-                className="group overflow-hidden rounded-xl border border-input bg-input/20 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="group overflow-hidden border border-input bg-input/20 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <div className="aspect-square overflow-hidden bg-muted">
                   <img

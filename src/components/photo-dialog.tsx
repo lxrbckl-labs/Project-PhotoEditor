@@ -129,8 +129,8 @@ export function PhotoDialog({
         <DialogDescription className="sr-only">
           A saved photo and what can be done with it.
         </DialogDescription>
-        {/* Close, on its own row above the photo so it never sits on it. */}
-        <div className="flex justify-end">
+        {/* Close, top left on its own row above the photo, clear of it. */}
+        <div className="flex justify-start">
           <DialogClose asChild>
             <Button
               variant="outline"
@@ -145,7 +145,7 @@ export function PhotoDialog({
         </div>
         {photo && (
           <>
-            <div className="flex max-h-[65svh] items-center justify-center overflow-hidden rounded-lg bg-black/40">
+            <div className="flex max-h-[65svh] items-center justify-center overflow-hidden bg-black/40">
               <img
                 src={fileUrl(photo.id)}
                 alt={photo.name}
