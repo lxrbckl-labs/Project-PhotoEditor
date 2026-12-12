@@ -21,7 +21,8 @@ with more looks than the night glow.
 - **Deployed 2026-12-11** on the Mac mini at **https://photoeditor.lxrbckl.com**:
   clone in `~/lxrbckl-dev/Project-PhotoEditor` (on the mini, reached from away
   over Tailscale as `alexarbuckle@100.97.149.14`), `.env` there sets
-  `PHOTOEDITOR_PORT=8095`, Caddy site block in `~/caddyfile` proxies to
+  `PHOTOEDITOR_PORT=8095`, `PHOTOEDITOR_DATA=/Volumes/NVME2/photoeditor` and
+  `PHOTOEDITOR_BACKUP=/Volumes/NVME1/photoeditor-backups` (one per NVMe), Caddy site block in `~/caddyfile` proxies to
   `127.0.0.1:8095`. Watchtower (all containers, 300 s poll, cleanup on) rolls
   it after each `publish` build. DNS is an A record at Bluehost to the home IP,
   like the other `lxrbckl.com` subdomains.
@@ -90,8 +91,23 @@ the org secrets via `secrets: inherit`.
 5. Verify from a phone: open a photo, shuffle, download. On iPhone the
    download goes to the Files app.
 
-The app has no login and stores nothing server side, so it needs no secrets,
-volumes or rate limits.
+Since the library (2026-12-11) it needs its two folders (`PHOTOEDITOR_DATA`,
+`PHOTOEDITOR_BACKUP` in `.env`, one per NVMe) before the container starts:
+an image with the library run in the old container config (read-only, no
+volumes) cannot open its database. It has accounts, so the Caddy site gets a
+`rate_limit` on `POST /api/auth/login` (Harah's guardrail, on Alex's word).
+
+## Accounts
+
+There is no sign-up and no password reset in the app, by Alex's choice
+("accounts will be created manually"). `pnpm users list | add <username>
+[display name] | password <username>` works on the library in `DATA_DIR`
+(default `./data`); a new random password goes only to `data/accounts.txt`
+(0600, gitignored) and is never printed. The first account made takes any
+folders and photos that belong to no one. Sign-in locks out a username or an
+address for 15 minutes after 5 wrong passwords. Settings has the profile and
+cover photos, where notifications and the profile photo sit, and Export /
+Import of the library as a zip (no duplicate folders or pictures).
 
 ## The library (Images and folders)
 
@@ -117,9 +133,9 @@ a picture in Images; its dropdown picks a folder or makes one.
 - The dev server mounts the same API (`libraryApi` in `vite.config.ts`) with
   the library in `./data/photoeditor.db` and backups in `./backup` (both
   gitignored). It listens on the LAN, so the API is reachable from the LAN.
-- **No login.** Anyone who can reach the server can read and delete the
-  library. Do not publish this to photoeditor.lxrbckl.com before access is
-  locked down (Caddy basic auth or similar), on Alex's word.
+- **Per account.** Every folder and photo belongs to a person; albums can
+  be shared with other accounts (members add photos; only the owner renames,
+  recolours, shares or deletes the album).
 
 ### Crash safety and restoring
 
