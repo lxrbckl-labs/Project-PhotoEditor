@@ -109,6 +109,15 @@ address for 15 minutes after 5 wrong passwords. Settings has the profile and
 cover photos, where notifications and the profile photo sit, and Export /
 Import of the library as a zip (no duplicate folders or pictures).
 
+**Share links** (added 2026-12-15) are the one thing reachable without
+signing in. The owner of a picture makes a link in the photo viewer
+(Share); `/s/<token>` then shows that one picture to anyone, through
+`/api/public/<token>` and `/api/public/<token>/image`, which run before the
+sign-in check in `server/api.ts`. Tokens are 32 random URL-safe characters in
+the `photo_links` table, one per photo; Cancel link deletes the row, and
+deleting the photo deletes it too. The image is sent `no-store`, so a
+cancelled link stops at once.
+
 ## The library (Images and folders)
 
 Added 2026-12-11. The home screen shows **Images** (every saved picture,

@@ -53,7 +53,6 @@ ranges there to change how far a shuffle can stray.
 | `src/components/editor.tsx` | The editor screen and its toolbar |
 | `src/components/crop-overlay.tsx` | The draggable crop box |
 | `src/components/filmstrip.tsx` | The thumbnail strip |
-| `src/components/dropzone.tsx` | The empty state |
 | `src/components/ui/` | shadcn/ui components |
 
 ## Develop

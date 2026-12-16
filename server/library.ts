@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto"
+import { createHash, randomBytes } from "node:crypto"
 import { mkdirSync, renameSync, rmSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
@@ -241,6 +241,34 @@ const SHARES_TABLE = `
   CREATE INDEX IF NOT EXISTS folder_shares_user ON folder_shares(user_id);
 `
 
+/**
+ * Links that show one photo to anyone who has them, without signing in.
+ * The token is the only key, so it is long and random; a photo has at most
+ * one link, and deleting the photo or its link ends it.
+ */
+const LINKS_TABLE = `
+  CREATE TABLE IF NOT EXISTS photo_links (
+    token TEXT PRIMARY KEY,
+    photo_id INTEGER NOT NULL UNIQUE REFERENCES photos(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL
+  );
+`
+
+/** True when `raw` could be a link token: 32 URL-safe characters. */
+export function isLinkToken(raw: unknown): raw is string {
+  return typeof raw === "string" && /^[A-Za-z0-9_-]{32}$/.test(raw)
+}
+
+/** A photo as a link shows it to someone who is not signed in. */
+export type LinkedPhoto = {
+  name: string
+  type: string
+  bytes: number
+  createdAt: number
+  /** Who shared it, by display name. */
+  sharedBy: string
+}
+
 /** Longest name we keep for a folder or photo. */
 export const MAX_NAME = 120
 
@@ -437,6 +465,7 @@ export class Library {
   private ownerIndexes() {
     this.db.exec(OWNER_INDEXES)
     this.db.exec(SHARES_TABLE)
+    this.db.exec(LINKS_TABLE)
   }
 
   /**
@@ -676,6 +705,49 @@ export class Library {
   }
 
   /** One person's view of the library: their folders and photos only. */
+  /** The photo a link shows, or null when there is no such link. */
+  linkedPhoto(token: string): LinkedPhoto | null {
+    if (!isLinkToken(token)) return null
+    const row = this.db
+      .prepare(
+        `SELECT p.name, p.type, p.bytes, p.created_at, u.display_name
+         FROM photo_links l
+         JOIN photos p ON p.id = l.photo_id
+         JOIN users u ON u.id = p.user_id
+         WHERE l.token = ?`
+      )
+      .get(token) as
+      | {
+          name: string
+          type: string
+          bytes: number
+          created_at: number
+          display_name: string
+        }
+      | undefined
+    return row
+      ? {
+          name: row.name,
+          type: row.type,
+          bytes: row.bytes,
+          createdAt: row.created_at,
+          sharedBy: row.display_name,
+        }
+      : null
+  }
+
+  /** The bytes of the photo a link shows. */
+  linkedBytes(token: string): Uint8Array | null {
+    if (!isLinkToken(token)) return null
+    const row = this.db
+      .prepare(
+        `SELECT p.data AS bytes FROM photo_links l
+         JOIN photos p ON p.id = l.photo_id WHERE l.token = ?`
+      )
+      .get(token) as { bytes: Uint8Array } | undefined
+    return row?.bytes ?? null
+  }
+
   forUser(userId: number): UserLibrary {
     return new UserLibrary(this.db, userId)
   }
@@ -1071,6 +1143,49 @@ export class UserLibrary {
         .prepare("UPDATE photos SET folder_id = ? WHERE id = ? AND user_id = ?")
         .run(change.folderId, id, this.userId)
     return this.photo(id)
+  }
+
+  /** The link token of a photo you saved, or null when it has none. */
+  photoLink(id: number): string | null {
+    const row = this.db
+      .prepare(
+        `SELECT l.token FROM photo_links l JOIN photos p ON p.id = l.photo_id
+         WHERE p.id = ? AND p.user_id = ?`
+      )
+      .get(id, this.userId) as { token: string } | undefined
+    return row?.token ?? null
+  }
+
+  /**
+   * A link that shows a photo you saved to anyone who has it: the one it
+   * already has, or a new one. Null when the photo is not yours.
+   */
+  createPhotoLink(id: number, now = Date.now()): string | null {
+    const owned = this.db
+      .prepare("SELECT 1 FROM photos WHERE id = ? AND user_id = ?")
+      .get(id, this.userId)
+    if (!owned) return null
+    const existing = this.photoLink(id)
+    if (existing) return existing
+    const token = randomBytes(24).toString("base64url")
+    this.db
+      .prepare(
+        "INSERT INTO photo_links (token, photo_id, created_at) VALUES (?, ?, ?)"
+      )
+      .run(token, id, now)
+    return token
+  }
+
+  /** End a photo's link, so it no longer shows anything. */
+  deletePhotoLink(id: number): boolean {
+    return (
+      this.db
+        .prepare(
+          `DELETE FROM photo_links WHERE photo_id = ? AND photo_id IN (
+             SELECT id FROM photos WHERE user_id = ?)`
+        )
+        .run(id, this.userId).changes > 0
+    )
   }
 
   /** Delete a photo you saved, or any photo in one of your folders. */

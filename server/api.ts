@@ -288,6 +288,38 @@ export async function handleApi(
       throw new HttpError(404, "Not found.")
     }
 
+    // A shared link: one photo, for anyone who has the link, read only.
+    if (parts[0] === "public" && (method === "GET" || method === "HEAD")) {
+      const token = parts[1] ?? ""
+      res.setHeader("X-Robots-Tag", "noindex")
+      if (parts.length === 2) {
+        const photo = library.linkedPhoto(token)
+        if (!photo) throw new HttpError(404, "This link doesn't work anymore.")
+        res.setHeader("Cache-Control", "no-store")
+        return send(res, 200, photo)
+      }
+      if (parts.length === 3 && parts[2] === "image") {
+        const photo = library.linkedPhoto(token)
+        const bytes = photo && library.linkedBytes(token)
+        if (!photo || !bytes)
+          throw new HttpError(404, "This link doesn't work anymore.")
+        res.statusCode = 200
+        res.setHeader("Content-Type", photo.type)
+        res.setHeader("Content-Length", String(bytes.byteLength))
+        res.setHeader("X-Content-Type-Options", "nosniff")
+        // Never kept, so a link that is turned off stops working at once.
+        res.setHeader("Cache-Control", "no-store")
+        if (url.searchParams.has("download"))
+          res.setHeader(
+            "Content-Disposition",
+            `attachment; filename*=UTF-8''${encodeURIComponent(photo.name)}`
+          )
+        res.end(method === "HEAD" ? undefined : bytes)
+        return
+      }
+      throw new HttpError(404, "Not found.")
+    }
+
     if (!user) throw new HttpError(401, "Sign in first.")
 
     if (parts[0] === "me") {
@@ -526,6 +558,24 @@ async function handleLibrary(
           )
         res.end(method === "HEAD" ? undefined : bytes)
         return
+      }
+      // The photo's share link: read it, make it, or turn it off.
+      if (parts.length === 3 && parts[2] === "link") {
+        if (method === "GET")
+          return send(res, 200, { token: library.photoLink(id) })
+        if (method === "POST") {
+          const token = library.createPhotoLink(id)
+          if (!token)
+            throw new HttpError(
+              403,
+              "Only the person who saved it can share it."
+            )
+          return changed(200, { token })
+        }
+        if (method === "DELETE") {
+          library.deletePhotoLink(id)
+          return changed(204)
+        }
       }
       if (parts.length === 2) {
         if (method === "PATCH") {

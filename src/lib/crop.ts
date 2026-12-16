@@ -79,8 +79,7 @@ export function applyDrag(
   // Follow whichever direction the pointer moved further, then fit the room.
   const byX = wantW
   const byY = wantH * ratio
-  const want =
-    Math.abs(byX - start.w) >= Math.abs(byY - start.w) ? byX : byY
+  const want = Math.abs(byX - start.w) >= Math.abs(byY - start.w) ? byX : byY
   const maxW = Math.min(roomW, roomH * ratio)
   const minW = Math.min(Math.max(MIN_SIDE, MIN_SIDE * ratio), maxW)
   const w = clamp(want, minW, maxW)
@@ -101,4 +100,32 @@ export function toPixels(crop: Rect, image: Size): Rect {
   const w = clamp(Math.round(crop.w), 1, image.w - x)
   const h = clamp(Math.round(crop.h), 1, image.h - y)
   return { x, y, w, h }
+}
+
+/** The smallest a picture can be shrunk to. */
+export const MIN_SCALE = 0.5
+
+/** The sizes a picture can be saved at, in the order a tap steps through. */
+export const SCALES = [1, 0.9, 0.8] as const
+
+/** A size written as a ratio of saved to full size: 1:1, 9:10, 4:5. */
+export function scaleLabel(scale: number): string {
+  const tenths = Math.round(scale * 10)
+  const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a)
+  const d = gcd(tenths, 10) || 1
+  return `${tenths / d}:${10 / d}`
+}
+
+/** The size after `scale` in the cycle: the next smaller one, then back to full. */
+export function nextScale(scale: number): number {
+  return SCALES.find((step) => step < scale - 1e-6) ?? 1
+}
+
+/** The size an image of `size` comes out at when shrunk to `scale`. */
+export function scaledSize(size: Size, scale: number): Size {
+  const s = clamp(scale, MIN_SCALE, 1)
+  return {
+    w: Math.max(1, Math.round(size.w * s)),
+    h: Math.max(1, Math.round(size.h * s)),
+  }
 }

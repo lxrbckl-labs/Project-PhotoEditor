@@ -32,7 +32,14 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Slider } from "@/components/ui/slider"
-import { fitRatio, toPixels, type Size } from "@/lib/crop"
+import {
+  fitRatio,
+  nextScale,
+  scaledSize,
+  scaleLabel,
+  toPixels,
+  type Size,
+} from "@/lib/crop"
 import { formatBytes, formatFor, MAX_QUALITY, MIN_QUALITY } from "@/lib/format"
 import { download } from "@/lib/image"
 import { exportName, RATIOS, type Item } from "@/lib/items"
@@ -109,16 +116,19 @@ export function Editor({
   const [box, setBox] = React.useState<Size | null>(null)
   const [exporting, setExporting] = React.useState(false)
 
-  const { look, enabled, crop } = item
+  const { look, enabled, crop, scale } = item
   const ratio =
     RATIOS.find((entry) => entry.key === item.ratioKey)?.ratio ?? null
   const pixels = React.useMemo(() => toPixels(crop, image), [crop, image])
+  /** The size the picture is saved at: the crop, shrunk by Size. */
+  const output = scaledSize(pixels, scale)
   const format = formatFor(quality)
   /** Size of the last background encode, with what it was encoded from. */
   const [encoded, setEncoded] = React.useState<{
     look: typeof look
     enabled: boolean
     pixels: typeof pixels
+    scale: number
     quality: number
     size: number
   } | null>(null)
@@ -127,6 +137,7 @@ export function Editor({
     encoded.look === look &&
     encoded.enabled === enabled &&
     encoded.pixels === pixels &&
+    encoded.scale === scale &&
     encoded.quality === quality
       ? encoded.size
       : null
@@ -208,8 +219,10 @@ export function Editor({
     const h = Math.min(image.h, Math.round(box.h * density))
     if (canvas.width !== w) canvas.width = w
     if (canvas.height !== h) canvas.height = h
+    // The preview always shows the whole photo, with the crop over it.
+    renderer.prepare(pixels, 1)
     renderer.render(look, enabled)
-  }, [bitmap, image, box, look, enabled])
+  }, [bitmap, image, box, look, enabled, pixels])
 
   // Encode the picture in the background to show how big the download will
   // be. Waits for the sliders and crop to settle first.
@@ -223,12 +236,13 @@ export function Editor({
         const blob = await renderer.exportImage(
           look,
           enabled,
-          pixels,
+          renderer.prepare(pixels, scale),
           formatFor(quality)
         )
+        renderer.prepare(pixels, 1)
         renderer.render(look, enabled)
         if (!cancelled) {
-          setEncoded({ look, enabled, pixels, quality, size: blob.size })
+          setEncoded({ look, enabled, pixels, scale, quality, size: blob.size })
         }
       } catch {
         // Only an estimate. Saving reports its own errors.
@@ -238,7 +252,7 @@ export function Editor({
       cancelled = true
       clearTimeout(timer)
     }
-  }, [bitmap, look, enabled, pixels, quality])
+  }, [bitmap, look, enabled, pixels, scale, quality])
 
   const chooseRatio = (key: string) => {
     if (!key) return
@@ -258,10 +272,16 @@ export function Editor({
     setExporting(true)
     try {
       // With a look applied it is ours: stamped, so never edited here twice.
-      const rendered = await renderer.exportImage(look, enabled, pixels, format)
+      const rendered = await renderer.exportImage(
+        look,
+        enabled,
+        renderer.prepare(pixels, scale),
+        format
+      )
+      renderer.prepare(pixels, 1)
+      renderer.render(look, enabled)
       const blob = enabled ? await addStamp(rendered, look) : rendered
       await download(blob, exportName(item, format))
-      renderer.render(look, enabled)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))
     } finally {
@@ -359,9 +379,24 @@ export function Editor({
               data-testid="crop-size"
               title="The size the picture is saved at"
             >
-              {pixels.w} × {pixels.h}
+              {output.w} × {output.h}
             </ActionText>
           </div>
+          <ActionDivider />
+          {/* The size the picture is saved at: each tap steps to the next.
+              Below full size the saved image has fewer pixels, and the glow
+              is laid on after the shrink. */}
+          <ActionButton
+            wordOnly
+            icon={null}
+            label={scaleLabel(scale)}
+            title={`Saved at ${scaleLabel(scale)} size. Tap for ${scaleLabel(nextScale(scale))}.`}
+            aria-label={`Saved size: ${scaleLabel(scale)}`}
+            pressed={scale < 1}
+            onClick={() => onPatch({ scale: nextScale(scale) }, applyAll)}
+            className="min-w-11 text-[13px] tabular-nums"
+            data-testid="scale"
+          />
           <ActionDivider />
           <ActionButton
             icon={
@@ -493,24 +528,27 @@ export function Editor({
               </DropdownMenu>
             </div>
           )}
-          <ActionButton
-            primary
-            icon={<DownloadIcon />}
-            label={exporting ? "Downloading…" : "Download"}
-            title={`Download as ${format.label}, ${pixels.w} × ${pixels.h}`}
-            disabled={exporting || !bitmap}
-            onClick={save}
-          >
-            {/* About how big the download will be, once it is known. */}
+          {/* Download, with about how big the file will be beside it once it
+              is known. Only the button downloads: the size is just a label. */}
+          <div className="flex shrink-0 items-center">
+            <ActionButton
+              primary
+              icon={<DownloadIcon />}
+              label={exporting ? "Downloading…" : "Download"}
+              title={`Download as ${format.label}, ${output.w} × ${output.h}`}
+              disabled={exporting || !bitmap}
+              onClick={save}
+              className={cn(estimate !== null && "@md:rounded-r-none")}
+            />
             {estimate !== null && (
               <span
-                className="hidden items-center self-stretch border-l border-primary-foreground/25 pl-2 text-xs font-normal tabular-nums opacity-70 @md:flex"
+                className="hidden h-8 shrink-0 cursor-default items-center rounded-r-lg border-l border-primary-foreground/25 bg-primary px-2 text-xs text-primary-foreground/70 tabular-nums select-none @md:flex"
                 data-testid="photo-details"
               >
                 {formatBytes(estimate)}
               </span>
             )}
-          </ActionButton>
+          </div>
           {many && (
             <ActionButton
               icon={<FolderDownIcon />}

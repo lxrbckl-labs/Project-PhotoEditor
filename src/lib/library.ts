@@ -148,6 +148,23 @@ export const updatePhoto = (
   id: number,
   change: { name?: string; folderId?: number | null }
 ) => call<Photo>(`/photos/${id}`, json("PATCH", change))
+/** A photo's share link token, or null when it is not shared. */
+export const getPhotoLink = (id: number) =>
+  call<{ token: string | null }>(`/photos/${id}/link`).then((r) => r.token)
+/** Share a photo by link: its existing link, or a new one. */
+export const createPhotoLink = (id: number) =>
+  call<{ token: string }>(`/photos/${id}/link`, { method: "POST" }).then(
+    (r) => r.token
+  )
+/** Turn a photo's link off, so it shows nothing any more. */
+export const deletePhotoLink = (id: number) =>
+  call<void>(`/photos/${id}/link`, { method: "DELETE" })
+/** The address a share link opens. */
+export const linkUrl = (token: string) => `${window.location.origin}/s/${token}`
+/** The token in a share link's address (`/s/<token>`), or null. */
+export const linkToken = (path: string) =>
+  /^\/s\/([A-Za-z0-9_-]{32})\/?$/.exec(path)?.[1] ?? null
+
 export const deletePhoto = (id: number) =>
   call<void>(`/photos/${id}`, { method: "DELETE" })
 

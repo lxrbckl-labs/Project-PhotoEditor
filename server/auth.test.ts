@@ -465,3 +465,110 @@ describe("shared albums", () => {
     expect(row.map((f: Body) => f.name)).toEqual(["Trip"])
   })
 })
+
+describe("photo links", () => {
+  let library: Library
+  let server: Server
+  let base: string
+
+  beforeEach(async () => {
+    library = new Library(":memory:")
+    server = createServer((req, res) => {
+      void handleApi(library, req, res, () => {}, { lockout: new Lockout() })
+    })
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`
+  })
+  afterEach(async () => {
+    await new Promise((done) => server.close(done))
+    library.close()
+  })
+
+  const call = (method: string, path: string, cookie = "") =>
+    fetch(`${base}${path}`, { method, headers: { cookie } })
+  const account = async (username: string) => {
+    const user = library.createUser(
+      username,
+      await hashPassword("long enough"),
+      `${username} person`
+    )
+    const response = await fetch(`${base}/auth/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ username, password: "long enough" }),
+    })
+    return {
+      id: user!.id,
+      cookie: response.headers.get("set-cookie")!.split(";")[0],
+    }
+  }
+  const save = (userId: number, name: string) => {
+    const result = library.forUser(userId).addPhoto(null, {
+      name,
+      type: "image/png",
+      data: new TextEncoder().encode(`pixels of ${name}`),
+      thumb: new Uint8Array([1]),
+      edited: true,
+    })
+    if (!result.saved) throw new Error("unexpected duplicate")
+    return result.photo.id
+  }
+
+  it("shows a linked photo to anyone, and only while the link is on", async () => {
+    const alex = await account("alex")
+    const id = save(alex.id, "night.png")
+
+    expect(
+      await read(await call("GET", `/photos/${id}/link`, alex.cookie))
+    ).toEqual({ token: null })
+    const { token } = await read(
+      await call("POST", `/photos/${id}/link`, alex.cookie)
+    )
+    expect(token).toMatch(/^[A-Za-z0-9_-]{32}$/)
+    // Asking again keeps the same link.
+    expect(
+      (await read(await call("POST", `/photos/${id}/link`, alex.cookie))).token
+    ).toBe(token)
+
+    // No cookie: the link alone is enough, for this one photo.
+    const info = await read(await call("GET", `/public/${token}`))
+    expect(info).toMatchObject({
+      name: "night.png",
+      type: "image/png",
+      sharedBy: "alex person",
+    })
+    const image = await call("GET", `/public/${token}/image`)
+    expect(image.status).toBe(200)
+    expect(image.headers.get("content-type")).toBe("image/png")
+    // Never cached, so turning the link off takes effect at once.
+    expect(image.headers.get("cache-control")).toBe("no-store")
+    expect(await image.text()).toBe("pixels of night.png")
+
+    expect(
+      (await call("DELETE", `/photos/${id}/link`, alex.cookie)).status
+    ).toBe(204)
+    expect((await call("GET", `/public/${token}`)).status).toBe(404)
+    expect((await call("GET", `/public/${token}/image`)).status).toBe(404)
+  })
+
+  it("lets only the photo's owner make a link, and ends it with the photo", async () => {
+    const alex = await account("alex")
+    const sam = await account("sam")
+    const id = save(alex.id, "mine.png")
+    expect((await call("POST", `/photos/${id}/link`, sam.cookie)).status).toBe(
+      404
+    )
+    expect((await call("POST", `/photos/${id}/link`)).status).toBe(401)
+    const { token } = await read(
+      await call("POST", `/photos/${id}/link`, alex.cookie)
+    )
+    library.forUser(alex.id).deletePhoto(id)
+    expect((await call("GET", `/public/${token}`)).status).toBe(404)
+  })
+
+  it("refuses made-up and malformed tokens", async () => {
+    expect((await call("GET", `/public/${"a".repeat(32)}`)).status).toBe(404)
+    expect((await call("GET", "/public/short")).status).toBe(404)
+    expect((await call("GET", `/public/${"a".repeat(31)}!`)).status).toBe(404)
+  })
+})

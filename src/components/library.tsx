@@ -3,6 +3,7 @@ import {
   ArrowLeftIcon,
   FolderPlusIcon,
   ImagePlusIcon,
+  Loader2Icon,
   LogOutIcon,
   PlusIcon,
   UsersIcon,
@@ -24,8 +25,16 @@ import {
   ActionSpacer,
 } from "@/components/ui/action-bar"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { addOurPictures, dropHandlers } from "@/lib/upload"
 import { chipClass, cn } from "@/lib/utils"
+import { readStamp } from "../../shared/marker.ts"
 import {
   createFolder,
   deleteFolder,
@@ -48,6 +57,8 @@ import {
 import { createPortal } from "react-dom"
 
 type LibraryProps = {
+  /** Who is signed in: only your own pictures can be shared by link. */
+  userId: number
   /** The folders, or null while they load. */
   folders: Folder[] | null
   /** False when this server has no library (the plain static build). */
@@ -59,26 +70,43 @@ type LibraryProps = {
   onPrompt: (prompt: Prompt) => void
   /** Save a new order for the folders, after one is dragged. */
   onReorder: (ids: number[]) => void
-  /** Shown above the folders: the drop target on the home screen. */
-  children?: React.ReactNode
+  /**
+   * Pick photos and open them in the editor. Gets the button that asked, so
+   * the editor can grow out of it.
+   */
+  onPick: (from: HTMLElement) => void
+  /** Open dropped photos in the editor. */
+  onEdit: (files: File[]) => void
+  /** True while picked photos are still opening. */
+  opening: boolean
+  /** The screen edge the profile photo sits on; the page keeps room for it there only. */
+  avatarEdge?: "top" | "bottom"
 }
 
 /** How new content arrives in a panel: a short fade and rise. */
 const ENTER =
   "animate-in fade-in-0 slide-in-from-bottom-2 duration-300 motion-reduce:animate-none"
 
+/** A folder colour as a small round swatch's fill. */
+const swatch = (color: FolderColor) =>
+  `linear-gradient(to bottom, ${FOLDER_COLORS[color].front[0]}, ${FOLDER_COLORS[color].front[1]})`
+
 const fail = (error: unknown) =>
   toast.error(error instanceof Error ? error.message : String(error))
 
 /** The folders of saved photos, and one folder's photos when it is open. */
 export function Library({
+  userId,
   folders,
   available,
   onChanged,
   photos,
   onPrompt,
   onReorder,
-  children,
+  onPick,
+  onEdit,
+  opening,
+  avatarEdge = "top",
 }: LibraryProps) {
   const [openId, setOpenId] = React.useState<number | null>(null)
   const open = folders?.find((folder) => folder.id === openId) ?? null
@@ -94,7 +122,6 @@ export function Library({
   /** Images holds only pictures that are in no folder. */
   const loose = photos?.filter((photo) => photo.folderId === null) ?? null
   const [dropping, setDropping] = React.useState(false)
-  const imagesInput = React.useRef<HTMLInputElement>(null)
   const drag = usePhotoDrag()
 
   /** File a photo dragged onto a folder, or onto Images (out of folders). */
@@ -114,11 +141,22 @@ export function Library({
     }
   }
 
-  /** Add pictures edited here straight into Images. */
-  const addToImages = async (files: File[]) => {
-    if (files.length === 0) return
-    await addOurPictures(files, null, "Images")
-    onChanged()
+  /**
+   * Photos dropped on Images: new ones open in the editor; pictures already
+   * edited here (they carry the app's mark) go straight into Images.
+   */
+  const dropOnImages = async (files: File[]) => {
+    const ours: File[] = []
+    const fresh: File[] = []
+    for (const file of files) {
+      const marked = readStamp(new Uint8Array(await file.arrayBuffer()))
+      ;(marked ? ours : fresh).push(file)
+    }
+    if (fresh.length > 0) onEdit(fresh)
+    if (ours.length > 0) {
+      await addOurPictures(ours, null, "Images")
+      onChanged()
+    }
   }
 
   const newFolder = () =>
@@ -165,7 +203,13 @@ export function Library({
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-none">
-      <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-center gap-8 px-4 pt-8 pb-16 sm:px-6">
+      <div
+        className={cn(
+          "mx-auto flex min-h-full w-full max-w-3xl flex-col justify-center gap-6 px-4 sm:gap-8 sm:px-6",
+          // Room for the profile photo on its edge, a little on the other.
+          avatarEdge === "top" ? "pt-16 pb-4" : "pt-4 pb-16"
+        )}
+      >
         {available && (
           <section
             data-testid="images-panel"
@@ -176,7 +220,7 @@ export function Library({
               (dropping || drag?.over === "images") && "border-ring bg-input/30"
             )}
             // Dropped here, pictures go into Images, not the editor.
-            {...dropHandlers((files) => void addToImages(files), setDropping)}
+            {...dropHandlers((files) => void dropOnImages(files), setDropping)}
           >
             <div className="flex items-center gap-2">
               <div
@@ -197,11 +241,17 @@ export function Library({
                   variant="outline"
                   size="icon"
                   className="size-10.5 rounded-xl"
-                  onClick={() => imagesInput.current?.click()}
-                  aria-label="Add images"
-                  title="Add images edited here"
+                  onClick={(event) => onPick(event.currentTarget)}
+                  disabled={opening}
+                  aria-label="Edit photos"
+                  title="Choose photos to edit"
+                  data-testid="edit-photos"
                 >
-                  <ImagePlusIcon />
+                  {opening ? (
+                    <Loader2Icon className="animate-spin" />
+                  ) : (
+                    <ImagePlusIcon />
+                  )}
                 </Button>
               </div>
             </div>
@@ -215,18 +265,6 @@ export function Library({
                   />
                 </div>
               )}
-              <input
-                ref={imagesInput}
-                type="file"
-                accept="image/*"
-                multiple
-                className="hidden"
-                data-testid="images-input"
-                onChange={(event) => {
-                  void addToImages([...(event.target.files ?? [])])
-                  event.target.value = ""
-                }}
-              />
             </AnimateSize>
           </section>
         )}
@@ -297,7 +335,6 @@ export function Library({
             )}
           </AnimateSize>
         </div>
-        {children}
       </div>
       {/* The photo being dragged, under the pointer. */}
       {drag &&
@@ -322,6 +359,7 @@ export function Library({
         onClose={() => setShownId(null)}
         onChanged={onChanged}
         onPrompt={onPrompt}
+        canShare={shown?.ownerId === userId}
       />
     </div>
   )
@@ -415,11 +453,54 @@ function FolderView({
         />
         <ActionDivider />
         <div className="flex min-w-0 shrink items-center gap-2 px-1.5">
-          <FolderIcon
-            previews={[]}
-            color={folder.color}
-            className="-mx-[36px] -my-[28.5px] shrink-0 scale-[0.25]"
-          />
+          {folder.mine ? (
+            // Tap the folder to choose its colour.
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  aria-label={`Folder colour: ${FOLDER_COLORS[folder.color].label}`}
+                  title="Change colour"
+                  className="-mx-1 flex h-8 shrink-0 items-center justify-center rounded-lg px-1 outline-none hover:bg-input/50 focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-input/50"
+                  data-testid="color-menu"
+                >
+                  <FolderIcon
+                    previews={[]}
+                    color={folder.color}
+                    className="-mx-[36px] -my-[28.5px] shrink-0 scale-[0.25]"
+                  />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="min-w-40">
+                <DropdownMenuRadioGroup
+                  value={folder.color}
+                  onValueChange={(color) => void recolor(color as FolderColor)}
+                >
+                  {(Object.keys(FOLDER_COLORS) as FolderColor[]).map(
+                    (color) => (
+                      <DropdownMenuRadioItem
+                        key={color}
+                        value={color}
+                        data-testid={`color-${color}`}
+                      >
+                        <span
+                          className="size-3.5 shrink-0 rounded-full"
+                          style={{ background: swatch(color) }}
+                        />
+                        {FOLDER_COLORS[color].label}
+                      </DropdownMenuRadioItem>
+                    )
+                  )}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : (
+            <FolderIcon
+              previews={[]}
+              color={folder.color}
+              className="-mx-[36px] -my-[28.5px] shrink-0 scale-[0.25]"
+            />
+          )}
           <h2 className="flex min-w-0">
             {folder.mine ? (
               <InlineName
@@ -448,35 +529,6 @@ function FolderView({
             </span>
           )}
         </div>
-        {folder.mine && <ActionDivider />}
-        {folder.mine && (
-          <div
-            className="flex shrink-0 items-center gap-3.5 px-2.5"
-            role="radiogroup"
-            aria-label="Folder colour"
-          >
-            {(Object.keys(FOLDER_COLORS) as FolderColor[]).map((color) => (
-              <button
-                key={color}
-                type="button"
-                role="radio"
-                aria-checked={folder.color === color}
-                aria-label={FOLDER_COLORS[color].label}
-                title={FOLDER_COLORS[color].label}
-                onClick={() => void recolor(color)}
-                className={cn(
-                  "size-3.5 rounded-full transition-transform outline-none hover:scale-125 focus-visible:ring-2 focus-visible:ring-ring",
-                  folder.color === color &&
-                    "ring-[1.5px] ring-foreground ring-offset-[1.5px] ring-offset-background"
-                )}
-                style={{
-                  background: `linear-gradient(to bottom, ${FOLDER_COLORS[color].front[0]}, ${FOLDER_COLORS[color].front[1]})`,
-                }}
-                data-testid={`color-${color}`}
-              />
-            ))}
-          </div>
-        )}
         <ActionSpacer />
         <ActionDivider />
         {folder.mine ? (
@@ -545,9 +597,11 @@ function FolderView({
             Empty. Save edited photos here from the editor, or drop them here.
           </button>
         ) : (
-          // Same size as the Images row: 8rem squares, as many as fit.
+          // Square tiles that share the panel's full width, with one gap
+          // between them that matches the panel's own padding: 3 across on a
+          // phone, up to 5 on a desktop.
           <div
-            className="grid grid-cols-[repeat(auto-fill,8rem)] gap-2.5"
+            className="grid grid-cols-3 gap-4 sm:grid-cols-4 sm:gap-5 md:grid-cols-5"
             data-testid="photos"
           >
             {photos.map((photo) => (
@@ -565,13 +619,13 @@ function FolderView({
                   )
                 }
                 className={cn(
-                  "group block size-32 touch-pan-y outline-none select-none [-webkit-touch-callout:none]",
+                  "group block aspect-square w-full touch-pan-y outline-none select-none [-webkit-touch-callout:none]",
                   held === photo.id && "opacity-40"
                 )}
                 title={photo.name}
                 aria-label={photo.name}
               >
-                <div className="size-32 overflow-hidden rounded-xl border border-input bg-muted group-focus-visible:ring-2 group-focus-visible:ring-ring">
+                <div className="size-full overflow-hidden rounded-xl border border-input bg-muted group-focus-visible:ring-2 group-focus-visible:ring-ring">
                   <img
                     src={thumbUrl(photo.id)}
                     alt=""
@@ -586,7 +640,7 @@ function FolderView({
               onClick={() => inputRef.current?.click()}
               aria-label="Add photos to this folder"
               title="Add photos edited here"
-              className="flex size-32 items-center justify-center rounded-xl border border-dashed border-input text-muted-foreground transition-colors outline-none hover:bg-input/30 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex aspect-square w-full items-center justify-center rounded-xl border border-dashed border-input text-muted-foreground transition-colors outline-none hover:bg-input/30 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
               <PlusIcon className="size-6" />
             </button>

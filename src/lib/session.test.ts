@@ -32,6 +32,7 @@ describe("toStored", () => {
     enabled: true,
     ratioKey: "1:1",
     crop: { x: 0, y: 0, w: 10, h: 10 },
+    scale: 1,
   })
 
   it("keeps edits but not ids or thumbnails", () => {

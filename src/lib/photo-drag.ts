@@ -78,6 +78,7 @@ function end(commit: boolean) {
   if (!current) return
   window.clearTimeout(current.timer)
   window.removeEventListener("keydown", escape)
+  window.removeEventListener("touchmove", holdStill)
   if (!current.dragging) return
   if (current.target.hasPointerCapture(current.pointerId))
     current.target.releasePointerCapture(current.pointerId)
@@ -90,6 +91,15 @@ function end(commit: boolean) {
 
 function escape(event: KeyboardEvent) {
   if (event.key === "Escape") end(false)
+}
+
+/**
+ * While a photo is held, a finger moving it must not scroll the page or its
+ * row instead: on a phone the browser would take the gesture over and
+ * cancel the drag. Stopping the touch's default keeps it a drag.
+ */
+function holdStill(event: TouchEvent) {
+  if (press?.dragging) event.preventDefault()
 }
 
 /**
@@ -106,6 +116,9 @@ export function photoDragHandlers(
       end(false)
       const target = event.currentTarget
       const { pointerId, clientX, clientY } = event
+      // Listening from the press on: a listener added mid-gesture may come
+      // too late to stop the scroll that has already begun.
+      window.addEventListener("touchmove", holdStill, { passive: false })
       press = {
         photo,
         onDrop,

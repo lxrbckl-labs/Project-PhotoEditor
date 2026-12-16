@@ -14,7 +14,10 @@ const STORE = "session"
 const KEY = "current"
 
 /** One photo as stored: everything but its id and thumbnail, which are rebuilt. */
-export type StoredItem = Omit<Item, "id" | "thumb">
+export type StoredItem = Omit<Item, "id" | "thumb" | "scale"> & {
+  /** Missing in sessions saved before pictures could shrink. */
+  scale?: number
+}
 
 export type StoredSession = {
   savedAt: number
@@ -48,6 +51,7 @@ export function toStored(
       enabled: item.enabled,
       ratioKey: item.ratioKey,
       crop: item.crop,
+      scale: item.scale,
       sourceHash: item.sourceHash,
     })),
     selected: Math.max(

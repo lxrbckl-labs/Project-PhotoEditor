@@ -4,11 +4,13 @@ import {
   DownloadIcon,
   FolderInputIcon,
   ImagesIcon,
+  Share2Icon,
   Trash2Icon,
 } from "lucide-react"
 import { toast } from "sonner"
 
 import { InlineName } from "@/components/inline-name"
+import { PhotoShareDialog } from "@/components/photo-share-dialog"
 import type { Prompt } from "@/components/prompt-dialog"
 import {
   ActionBar,
@@ -116,6 +118,7 @@ export function PhotoDialog({
   onClose,
   onChanged,
   onPrompt,
+  canShare,
 }: {
   photo: Photo | null
   /** The thumbnail it was opened from: the photo grows out of it. */
@@ -125,7 +128,10 @@ export function PhotoDialog({
   /** Reload the library after a change. */
   onChanged: () => void
   onPrompt: (prompt: Prompt) => void
+  /** True when the photo is yours, so you can share it by link. */
+  canShare: boolean
 }) {
+  const [sharing, setSharing] = React.useState(false)
   const folder = folders.find((each) => each.id === photo?.folderId) ?? null
   const size = from ? photoSize(from.aspect) : null
   const [loaded, setLoaded] = React.useState<number | null>(null)
@@ -370,6 +376,15 @@ export function PhotoDialog({
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+              {canShare && (
+                <ActionButton
+                  icon={<Share2Icon />}
+                  label="Share"
+                  title="Share this picture by link"
+                  onClick={() => setSharing(true)}
+                  data-testid="share-photo"
+                />
+              )}
               <ActionButton
                 icon={<Trash2Icon />}
                 label="Delete"
@@ -377,21 +392,31 @@ export function PhotoDialog({
                 onClick={remove}
               />
               <ActionDivider />
-              <ActionButton
-                primary
-                icon={<DownloadIcon />}
-                label="Download"
-                title={`Download, ${formatBytes(photo.bytes)}`}
-                onClick={() => void save()}
-              >
-                <span className="hidden items-center self-stretch border-l border-primary-foreground/25 pl-2 text-xs font-normal tabular-nums opacity-70 @md:flex">
+              {/* Only the button downloads: the size beside it is a label. */}
+              <div className="flex shrink-0 items-center">
+                <ActionButton
+                  primary
+                  icon={<DownloadIcon />}
+                  label="Download"
+                  title={`Download, ${formatBytes(photo.bytes)}`}
+                  onClick={() => void save()}
+                  className="@md:rounded-r-none"
+                />
+                <span className="hidden h-8 shrink-0 cursor-default items-center rounded-r-lg border-l border-primary-foreground/25 bg-primary px-2 text-xs text-primary-foreground/70 tabular-nums select-none @md:flex">
                   {formatBytes(photo.bytes)}
                 </span>
-              </ActionButton>
+              </div>
             </ActionBar>
           </>
         )}
       </DialogContent>
+      {photo && canShare && (
+        <PhotoShareDialog
+          photo={photo}
+          open={sharing}
+          onOpenChange={setSharing}
+        />
+      )}
     </Dialog>
   )
 }

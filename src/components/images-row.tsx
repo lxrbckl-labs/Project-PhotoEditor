@@ -58,7 +58,7 @@ export function ImagesRow({
             (target) => onFile(photo, target)
           )}
           onClick={(event) => onSelect(photo, originOf(event.currentTarget))}
-          title={photo.name}
+          title={`${photo.name}\nHold to drag into a folder`}
           className={cn(
             "group/image relative size-32 shrink-0 touch-pan-x overflow-hidden rounded-xl border border-input outline-none select-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring",
             held === photo.id && "opacity-40"

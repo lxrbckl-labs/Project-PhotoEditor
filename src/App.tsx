@@ -1,7 +1,6 @@
 import * as React from "react"
 import { toast } from "sonner"
 
-import { Dropzone } from "@/components/dropzone"
 import { Editor, type Patch } from "@/components/editor"
 import { Filmstrip } from "@/components/filmstrip"
 import { Library } from "@/components/library"
@@ -463,6 +462,31 @@ export function App({ user, onUser, onSignOut }: AppProps) {
 
   const pick = () => inputRef.current?.click()
 
+  /**
+   * The button photos were last picked from, so the editor can grow out of
+   * it when they open. Forgotten after a minute, as a picker left open or
+   * cancelled should not animate a later, unrelated open.
+   */
+  const launchFrom = React.useRef<{ rect: DOMRect; at: number } | null>(null)
+  const launch = React.useCallback((node: HTMLDivElement | null) => {
+    const from = launchFrom.current
+    launchFrom.current = null
+    if (!node || !from || Date.now() - from.at > 60_000) return
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
+    const end = node.getBoundingClientRect()
+    const r = from.rect
+    const inset = `inset(${r.top - end.top}px ${end.right - r.right}px ${
+      end.bottom - r.bottom
+    }px ${r.left - end.left}px round 12px)`
+    node.animate(
+      [
+        { clipPath: inset, opacity: 0.4 },
+        { clipPath: "inset(0px 0px 0px 0px round 0px)", opacity: 1 },
+      ],
+      { duration: 420, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" }
+    )
+  }, [])
+
   // Top right is also where the editing pill sits; there the photo joins it.
   // While a picture is being edited the profile photo is hidden: the
   // editor's bar and strip own the screen's edges.
@@ -512,7 +536,7 @@ export function App({ user, onUser, onSignOut }: AppProps) {
       />
 
       {selected ? (
-        <>
+        <div ref={launch} className="flex min-h-0 flex-1 flex-col">
           <Editor
             key={selected.id}
             item={selected}
@@ -538,20 +562,29 @@ export function App({ user, onUser, onSignOut }: AppProps) {
             onRemove={remove}
             onAdd={pick}
           />
-        </>
+        </div>
       ) : (
         <Library
+          userId={user.id}
           folders={folders}
           available={libraryUp}
           onChanged={refreshFolders}
           photos={photos}
           onPrompt={setPrompt}
           onReorder={reorder}
-        >
-          {!selected && (
-            <Dropzone active={dragging} busy={opening > 0} onPick={pick} />
-          )}
-        </Library>
+          avatarEdge={
+            user.settings.avatarPosition.startsWith("top") ? "top" : "bottom"
+          }
+          onPick={(from) => {
+            launchFrom.current = {
+              rect: from.getBoundingClientRect(),
+              at: Date.now(),
+            }
+            pick()
+          }}
+          onEdit={(files) => void add(files)}
+          opening={opening > 0}
+        />
       )}
 
       {selected && dragging && (

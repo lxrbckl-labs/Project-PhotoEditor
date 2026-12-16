@@ -1,4 +1,4 @@
-import type { Rect } from "./crop"
+import { scaledSize, type Rect } from "./crop"
 import type { Look } from "./look"
 import type { Format } from "./format"
 
@@ -10,6 +10,10 @@ import type { Format } from "./format"
  * computed from the whole photo at a fixed small size, so the preview and the
  * full resolution export get exactly the same glow. Only the last step, which
  * combines photo, glow and grain, runs at the output size.
+ *
+ * A picture can also be saved smaller (`prepare`): a shrunk copy of the crop
+ * becomes the image everything else works on, so the glow and grain are
+ * laid on after the shrink, at the size the picture is saved at.
  *
  * Image space has v = 0 at the top of the photo in every texture here.
  */
@@ -192,9 +196,18 @@ export class Renderer {
   private readonly blur: Program
   private readonly copy: Program
   private readonly composite: Program
+  /** The image the glow is worked out from: the photo, or a shrunk copy. */
   private source: WebGLTexture | null = null
   private imageW = 0
   private imageH = 0
+  /** The photo as uploaded. */
+  private photo: WebGLTexture | null = null
+  private photoW = 0
+  private photoH = 0
+  /** A shrunk copy of the crop, while one is wanted. */
+  private scaled: Target | null = null
+  /** What `scaled` holds, so an unchanged copy is not drawn again. */
+  private scaledKey = ""
   /** tight, tight scratch, half, quarter, quarter scratch */
   private targets: Target[] = []
 
@@ -237,20 +250,13 @@ export class Renderer {
   setImage(bitmap: ImageBitmap) {
     const gl = this.gl
     this.release()
-    this.imageW = bitmap.width
-    this.imageH = bitmap.height
+    this.photoW = bitmap.width
+    this.photoH = bitmap.height
 
-    this.source = gl.createTexture()
-    gl.bindTexture(gl.TEXTURE_2D, this.source)
+    this.photo = gl.createTexture()
+    gl.bindTexture(gl.TEXTURE_2D, this.photo)
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
-    gl.texImage2D(
-      gl.TEXTURE_2D,
-      0,
-      gl.RGBA,
-      gl.RGBA,
-      gl.UNSIGNED_BYTE,
-      bitmap
-    )
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap)
     gl.generateMipmap(gl.TEXTURE_2D)
     gl.texParameteri(
       gl.TEXTURE_2D,
@@ -260,19 +266,93 @@ export class Renderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    this.useSource(this.photo, this.photoW, this.photoH)
+  }
 
-    const scale = GLOW_SIDE / Math.max(bitmap.width, bitmap.height)
-    const w = Math.max(4, Math.round(bitmap.width * scale))
-    const h = Math.max(4, Math.round(bitmap.height * scale))
-    const half = [Math.max(2, w >> 1), Math.max(2, h >> 1)] as const
-    const quarter = [Math.max(1, w >> 2), Math.max(1, h >> 2)] as const
+  /**
+   * Get ready to export `crop` (in photo pixels) at `scale` of its size, and
+   * return the area to export. At full size that is the crop of the photo
+   * itself. Smaller, a shrunk copy of the crop becomes the image (so the
+   * glow and grain are worked out at the smaller size), and the area is the
+   * whole of it. Call it with a scale of 1 before `render`, which draws the
+   * whole photo.
+   */
+  prepare(crop: Rect, scale: number): Rect {
+    if (!this.photo) throw new Error("No photo loaded.")
+    if (scale >= 1) {
+      if (this.source !== this.photo) {
+        this.useSource(this.photo, this.photoW, this.photoH)
+      }
+      return crop
+    }
+    const gl = this.gl
+    const size = scaledSize(crop, scale)
+    const key = `${crop.x},${crop.y},${crop.w},${crop.h},${scale}`
+    if (key !== this.scaledKey) {
+      if (
+        !this.scaled ||
+        this.scaled.w !== size.w ||
+        this.scaled.h !== size.h
+      ) {
+        this.dropScaled()
+        this.scaled = this.target(size.w, size.h, false)
+      }
+      // Draw the crop into the smaller texture; the photo's mipmaps keep
+      // the shrink smooth.
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.scaled.framebuffer)
+      gl.viewport(0, 0, size.w, size.h)
+      gl.useProgram(this.copy.program)
+      gl.uniform1f(this.copy.uniform("uFlipY"), 0)
+      gl.uniform4f(
+        this.copy.uniform("uRect"),
+        crop.x / this.photoW,
+        crop.y / this.photoH,
+        crop.w / this.photoW,
+        crop.h / this.photoH
+      )
+      this.bind(0, this.photo)
+      gl.uniform1i(this.copy.uniform("uTex"), 0)
+      this.draw()
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      this.scaledKey = key
+    }
+    if (this.source !== this.scaled!.texture) {
+      this.useSource(this.scaled!.texture, size.w, size.h)
+    }
+    return { x: 0, y: 0, w: size.w, h: size.h }
+  }
+
+  /** Work from `texture` from now on, with glow buffers sized for it. */
+  private useSource(texture: WebGLTexture, w: number, h: number) {
+    const gl = this.gl
+    this.source = texture
+    this.imageW = w
+    this.imageH = h
+    for (const target of this.targets) {
+      gl.deleteFramebuffer(target.framebuffer)
+      gl.deleteTexture(target.texture)
+    }
+    const scale = GLOW_SIDE / Math.max(w, h)
+    const gw = Math.max(4, Math.round(w * scale))
+    const gh = Math.max(4, Math.round(h * scale))
+    const half = [Math.max(2, gw >> 1), Math.max(2, gh >> 1)] as const
+    const quarter = [Math.max(1, gw >> 2), Math.max(1, gh >> 2)] as const
     this.targets = [
-      this.target(w, h),
-      this.target(w, h),
+      this.target(gw, gh),
+      this.target(gw, gh),
       this.target(...half),
       this.target(...quarter),
       this.target(...quarter),
     ]
+  }
+
+  private dropScaled() {
+    if (!this.scaled) return
+    const gl = this.gl
+    gl.deleteFramebuffer(this.scaled.framebuffer)
+    gl.deleteTexture(this.scaled.texture)
+    this.scaled = null
+    this.scaledKey = ""
   }
 
   /** Draw the whole photo to the canvas at the canvas's current size. */
@@ -513,7 +593,9 @@ export class Renderer {
 
   private release() {
     const gl = this.gl
-    if (this.source) gl.deleteTexture(this.source)
+    this.dropScaled()
+    if (this.photo) gl.deleteTexture(this.photo)
+    this.photo = null
     this.source = null
     for (const target of this.targets) {
       gl.deleteFramebuffer(target.framebuffer)

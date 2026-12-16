@@ -36,6 +36,11 @@ export type Item = {
   ratioKey: string
   crop: Rect
   /**
+   * The size the picture is saved at, from MIN_SCALE to 1 of the crop: below
+   * 1 the saved image has fewer pixels, with the glow laid on after.
+   */
+  scale: number
+  /**
    * SHA-256 of the original file, to tell whether this picture is already
    * saved in the library. Missing where the browser cannot hash.
    */
@@ -75,6 +80,7 @@ export async function createItem(file: File): Promise<Item> {
       enabled: true,
       ratioKey: DEFAULT_RATIO.key,
       crop: fitRatio(size, DEFAULT_RATIO.ratio),
+      scale: 1,
       sourceHash: (await hashFile(file)) ?? undefined,
     }
   } finally {
@@ -84,7 +90,7 @@ export async function createItem(file: File): Promise<Item> {
 
 /** Rebuild a photo saved by the session store, with its edits kept. */
 export async function restoreItem(
-  stored: Omit<Item, "id" | "thumb">
+  stored: Omit<Item, "id" | "thumb" | "scale"> & { scale?: number }
 ): Promise<Item> {
   const bitmap = await loadImage(stored.file)
   try {
@@ -98,6 +104,8 @@ export async function restoreItem(
             ratioKey: DEFAULT_RATIO.key,
             crop: fitRatio(stored.size, DEFAULT_RATIO.ratio),
           }),
+      // Kept from before pictures could shrink: full size.
+      scale: stored.scale ?? 1,
       id: nextId++,
       thumb: await thumbnail(bitmap),
       sourceHash:
@@ -137,7 +145,7 @@ export async function renderEach(
       const rendered = await renderer.exportImage(
         item.look,
         item.enabled,
-        toPixels(item.crop, item.size),
+        renderer.prepare(toPixels(item.crop, item.size), item.scale),
         format
       )
       // Only a picture with a look applied is ours, so only that is stamped.
