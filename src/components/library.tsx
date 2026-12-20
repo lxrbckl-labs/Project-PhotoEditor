@@ -388,7 +388,10 @@ function FolderView({
   onPrompt: (prompt: Prompt) => void
 }) {
   const [sharing, setSharing] = React.useState(false)
-  const held = usePhotoDrag()?.photoId ?? null
+  const drag = usePhotoDrag()
+  const held = drag?.photoId ?? null
+  /** A photo from Images (or another album) is held over this open album. */
+  const dragOver = drag !== null && drag.over === folder.id
 
   /** Leave an album someone shared with you. */
   const leave = () =>
@@ -443,7 +446,8 @@ function FolderView({
   }
 
   return (
-    <section className="flex flex-1 flex-col gap-4">
+    // The open album takes a held photo, like its folder tile does.
+    <section className="flex flex-1 flex-col gap-4" data-folder-id={folder.id}>
       <ActionBar label={`Actions for ${folder.name}`}>
         <ActionButton
           icon={<ArrowLeftIcon />}
@@ -581,7 +585,7 @@ function FolderView({
       <div
         className={cn(
           "flex flex-1 flex-col rounded-xl transition-colors",
-          dropping && "bg-input/30 ring-1 ring-ring"
+          (dropping || dragOver) && "bg-input/30 ring-1 ring-ring"
         )}
         // Dropped here, the files go into this folder, not the editor.
         {...dropHandlers((files) => void upload(files), setDropping)}

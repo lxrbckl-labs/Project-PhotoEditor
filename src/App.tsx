@@ -6,6 +6,7 @@ import { Filmstrip } from "@/components/filmstrip"
 import { Library } from "@/components/library"
 import { PromptDialog, type Prompt } from "@/components/prompt-dialog"
 import { Avatar, SettingsDialog } from "@/components/settings-dialog"
+import { VideoStudio } from "@/components/video-studio"
 import { clampQuality, formatFor } from "@/lib/format"
 import { download, loadImage } from "@/lib/image"
 import {
@@ -28,11 +29,25 @@ import {
   type Photo,
 } from "@/lib/library"
 import type { Position, User } from "@/lib/auth"
-import { cn } from "@/lib/utils"
+import { chipClass, cn } from "@/lib/utils"
 import { loadSession, saveSession, toStored } from "@/lib/session"
 import { readStamp } from "../shared/marker.ts"
 
 const QUALITY_KEY = "nightglow.quality"
+const MODE_KEY = "nightglow.mode"
+
+/** The two sides of the app: editing photos, or making a video. */
+type Mode = "photos" | "video"
+
+function storedMode(): Mode {
+  try {
+    return window.localStorage.getItem(MODE_KEY) === "video"
+      ? "video"
+      : "photos"
+  } catch {
+    return "photos"
+  }
+}
 
 /** Where each screen spot is, for the profile photo. */
 const SPOT: Record<Position, string> = {
@@ -73,6 +88,19 @@ export function App({ user, onUser, onSignOut }: AppProps) {
   } | null>(null)
   const [opening, setOpening] = React.useState(0)
   const [dragging, setDragging] = React.useState(false)
+  /** Photos or Video: which side of the app is showing. */ const [
+    mode,
+    setMode,
+  ] = React.useState<Mode>(storedMode)
+  const modeRef = React.useRef(mode)
+  React.useEffect(() => {
+    modeRef.current = mode
+    try {
+      window.localStorage.setItem(MODE_KEY, mode)
+    } catch {
+      // Not remembered; it still works for now.
+    }
+  }, [mode])
   const [applyAll, setApplyAll] = React.useState(false)
   const [savingAll, setSavingAll] = React.useState<number | null>(null)
   const [quality, setQuality] = React.useState(storedQuality)
@@ -443,9 +471,12 @@ export function App({ user, onUser, onSignOut }: AppProps) {
       if (!hasFiles(event)) return
       event.preventDefault()
       setDragging(false)
+      // On the Video tab, files go into the video (its own drop handles them).
+      if (modeRef.current === "video") return
       void add([...(event.dataTransfer?.files ?? [])])
     }
     const paste = (event: ClipboardEvent) => {
+      if (modeRef.current === "video") return
       void add([...(event.clipboardData?.files ?? [])])
     }
     window.addEventListener("dragover", over)
@@ -491,6 +522,49 @@ export function App({ user, onUser, onSignOut }: AppProps) {
   // While a picture is being edited the profile photo is hidden: the
   // editor's bar and strip own the screen's edges.
   const editing = Boolean(selected)
+
+  const showVideo = mode === "video" && !editing
+  // Made the first time the Video tab is opened, then kept.
+  const [videoOpened, setVideoOpened] = React.useState(mode === "video")
+  if (mode === "video" && !videoOpened) setVideoOpened(true)
+
+  const tabsAtBottom = user.settings.avatarPosition === "top-center"
+  const modeTabs = (
+    <div
+      className={cn(
+        "relative z-10 flex shrink-0 justify-center px-4",
+        tabsAtBottom ? "pb-3" : "pt-3"
+      )}
+    >
+      <div
+        role="tablist"
+        aria-label="Photos or video"
+        className={cn(
+          "flex h-10.5 items-center gap-1 rounded-xl p-1",
+          chipClass
+        )}
+      >
+        {(["photos", "video"] as const).map((each) => (
+          <button
+            key={each}
+            type="button"
+            role="tab"
+            aria-selected={mode === each}
+            onClick={() => setMode(each)}
+            className={cn(
+              "flex h-full min-w-20 items-center justify-center rounded-lg px-3 text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              mode === each
+                ? "bg-foreground/15 text-foreground shadow-sm ring-1 ring-foreground/10"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+            data-testid={`tab-${each}`}
+          >
+            {each === "photos" ? "Photos" : "Video"}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
   const profileButton = (
     <button
       type="button"
@@ -535,7 +609,25 @@ export function App({ user, onUser, onSignOut }: AppProps) {
         }
       />
 
-      {selected ? (
+      {/* Photos or Video, while not editing a photo. Where the profile photo
+          sits top centre, the tabs move to the bottom. */}
+      {!editing && !tabsAtBottom && modeTabs}
+
+      {/* The Video tab stays alive once opened, so its clips survive a trip
+          to Photos; it is only hidden. */}
+      {videoOpened && (
+        <div
+          className={cn("flex min-h-0 flex-1 flex-col", !showVideo && "hidden")}
+        >
+          <VideoStudio
+            onPrompt={setPrompt}
+            active={showVideo}
+            avatarAtBottom={user.settings.avatarPosition.startsWith("bottom")}
+          />
+        </div>
+      )}
+
+      {showVideo ? null : selected ? (
         <div ref={launch} className="flex min-h-0 flex-1 flex-col">
           <Editor
             key={selected.id}
@@ -586,6 +678,8 @@ export function App({ user, onUser, onSignOut }: AppProps) {
           opening={opening > 0}
         />
       )}
+
+      {!editing && tabsAtBottom && modeTabs}
 
       {selected && dragging && (
         <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-background/80 text-sm font-medium">

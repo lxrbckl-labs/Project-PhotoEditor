@@ -84,7 +84,7 @@ export async function download(blob: Blob, filename: string) {
   // On a phone a download lands in Files. A picture handed to the share
   // sheet can go to Photos instead ("Save Image"): no web page may write to
   // Photos by itself, so that one tap is as close as it gets.
-  if (blob.type.startsWith("image/") && phoneShare(blob, filename)) {
+  if (/^(image|video)\//.test(blob.type) && phoneShare(blob, filename)) {
     const file = new File([blob], filename, { type: blob.type })
     try {
       await navigator.share({ files: [file] })
@@ -95,14 +95,19 @@ export async function download(blob: Blob, filename: string) {
       // Too long after the tap for Safari to open the sheet: offer a button,
       // whose own tap opens it.
       if (error instanceof DOMException && error.name === "NotAllowedError") {
-        toast("Your picture is ready", {
-          duration: 15000,
-          action: {
-            label: "Save to Photos",
-            onClick: () =>
-              void navigator.share({ files: [file] }).catch(() => {}),
-          },
-        })
+        toast(
+          blob.type.startsWith("video/")
+            ? "Your video is ready"
+            : "Your picture is ready",
+          {
+            duration: 15000,
+            action: {
+              label: "Save to Photos",
+              onClick: () =>
+                void navigator.share({ files: [file] }).catch(() => {}),
+            },
+          }
+        )
         return
       }
       // Anything else: fall back to a normal download.

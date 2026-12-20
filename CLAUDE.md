@@ -202,6 +202,16 @@ only catches real lights, not lowering intensity further.
 - `src/lib/zip.ts` is our own store-only zip writer. Alex asked for our own
   editing code, so do not swap these for libraries without asking.
 - UI is shadcn/ui (`src/components/ui/`), dark theme only.
+- The **Video tab** (added 2026-12-20; Photos | Video switch at the top) is
+  `src/components/video-studio.tsx` on `src/lib/compilation.ts` (canvas
+  player plus MediaRecorder download, MP4 where the browser can) and
+  `src/lib/video.ts` (timeline maths, YouTube link parsing, unit tested).
+  Clips live only in the page (not saved). A YouTube link is a soundtrack
+  played in YouTube's own corner player, kept in step with the video, and is
+  never in the downloaded file. While a video clip is on screen it drives the
+  clock; the clock waits for a stalled clip instead of forcing seeks, and
+  YouTube is pulled back only past 1 s of drift: eager re-syncing is what
+  made playback stop and start.
 
 ## Gotchas
 
